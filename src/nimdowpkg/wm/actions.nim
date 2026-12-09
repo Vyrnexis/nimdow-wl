@@ -195,17 +195,22 @@ proc popScratchpad(this: WindowManager) =
   this.warpMonitor = monitor
   this.warpClient = client
 
-proc applyConfig*(this: WindowManager, config: Config, configTable: TomlTable) =
+proc applyConfig*(
+  this: WindowManager, config: Config, configTable: TomlTable, requireBindings = false
+) =
   ## Fills `config` from the config table and makes it the active config.
   ## The one place that runs the config population steps, in their required
   ## order (the actions must exist before key combos are bound to them).
-  ## Raises if the config is invalid; the previous config stays active then.
+  ## Raises if the config is invalid (with `requireBindings`, also if its key
+  ## bindings are unusable); the previous config stays active then.
   let previous = this.config
   this.config = config
   try:
     # Actions must exist before the key combos are bound to them.
     this.mapConfigActions()
-    config.load(configTable)
+    if not config.load(configTable) and requireBindings:
+      raise newException(ValueError,
+        "Config not reloaded: [controls] is invalid or there are no key bindings")
     logger.enabled = config.loggingEnabled
   except Exception:
     this.config = previous
@@ -216,7 +221,10 @@ proc reloadConfig*(this: WindowManager) =
 
   try:
     # strict: a broken file keeps the running config instead of the defaults.
-    this.applyConfig(newConfig(), configloader.loadConfigFile(strict = true))
+    # requireBindings: a config without key bindings could not even be reloaded again.
+    this.applyConfig(
+      newConfig(), configloader.loadConfigFile(strict = true), requireBindings = true
+    )
   except Exception:
     # The old config stays active if the new one fails to load.
     logger.enabled = oldLoggingEnabled

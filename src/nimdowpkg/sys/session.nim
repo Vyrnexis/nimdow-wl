@@ -1,5 +1,5 @@
 import
-  std/[os, osproc]
+  std/[os, osproc, monotimes, times]
 
 import logger
 
@@ -20,6 +20,9 @@ const
     "XDG_SESSION_TYPE", "GTK_THEME", "QT_QPA_PLATFORMTHEME", "XCURSOR_THEME",
     "XCURSOR_SIZE"
   ]
+  ## A helper that runs longer (e.g. a hung user bus) is killed, so it cannot
+  ## stall the start (River waits for the first manage sequence) or the exit.
+  helperTimeout = initDuration(seconds = 5)
 
 var started = false
 
@@ -34,6 +37,15 @@ proc run(cmd: string, args: openArray[string]): bool =
   try:
     let p = startProcess(exe, args = args, options = {poParentStreams})
     defer: p.close()
+    # Polled (no SIGCHLD reaper is installed while the helpers run).
+    let deadline = getMonoTime() + helperTimeout
+    while p.running():
+      if getMonoTime() >= deadline:
+        log cmd & " did not finish within " & $helperTimeout.inSeconds & " s; killed", lvlWarn
+        p.kill()
+        discard p.waitForExit()
+        return false
+      sleep(10)
     result = p.waitForExit() == 0
   except CatchableError:
     log "running " & cmd & " failed: " & getCurrentExceptionMsg(), lvlWarn

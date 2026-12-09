@@ -43,13 +43,13 @@ proc handleCommand(str: string, windowmanager: WindowManager) =
   if parseCommand(command).isSome:
     windowmanager.runIpcAction(command, arg)
 
-proc fatal(msg: string) =
+proc fatal(msg: string) {.noreturn.} =
   stderr.writeLine msg
   quit(1)
 
 var
   quitRequested = false
-  ## Write end of the pipe that wakes the event loop on SIGTERM/SIGINT.
+  ## Write end of the pipe that wakes the event loop on SIGTERM/SIGINT/SIGHUP.
   quitPipeWrite: cint = -1
 
 proc onQuitSignal(sig: cint) {.noconv.} =
@@ -61,7 +61,7 @@ proc onQuitSignal(sig: cint) {.noconv.} =
   errno = savedErrno
 
 proc installQuitHandlers(): cint =
-  ## Makes SIGTERM and SIGINT end the event loop (so the exit procs run).
+  ## Makes SIGTERM, SIGINT and SIGHUP end the event loop (so the exit procs run).
   ## Returns the read end of the self-pipe.
   var fds: array[2, cint]
   if pipe(fds) != 0:
@@ -75,6 +75,7 @@ proc installQuitHandlers(): cint =
   discard sigemptyset(sa.sa_mask)
   discard sigaction(SIGTERM, sa)
   discard sigaction(SIGINT, sa)
+  discard sigaction(SIGHUP, sa)
   return fds[0]
 
 when isMainModule:
@@ -83,8 +84,14 @@ when isMainModule:
 
   let loadedConfig = newConfig()
 
-  # Falls back to the built-in default config if the user's file is broken.
-  let configTable = loadConfigFile()
+  # Falls back to the built-in default config if the user's file is broken,
+  # unless the file was given with --config: then a broken file is fatal.
+  let explicitConfig = configloader.configLoc
+  let configTable =
+    try:
+      loadConfigFile(strict = explicitConfig.len > 0)
+    except Exception:
+      fatal "Failed to load config \"" & explicitConfig & "\": " & getCurrentExceptionMsg()
 
   let quitFd = installQuitHandlers()
 
@@ -94,8 +101,12 @@ when isMainModule:
   except CatchableError:
     fatal getCurrentExceptionMsg()
 
+  # Only set once the IPC socket exists: the socket file is removed on exit.
+  var ipcSocket: Socket
+
   addExitProc(proc() =
-    discard tryRemoveFile(ipc.socketLoc)
+    if ipcSocket != nil:
+      discard tryRemoveFile(ipc.socketLoc)
     # The session helpers are waited for: no reaper then.
     discard signal(SIGCHLD, SIG_DFL)
     stopSession()
@@ -104,9 +115,14 @@ when isMainModule:
   log "Starting nimdow-wl " & version
 
   # Listen before anything is started, so early clients can already connect.
-  let
+  # IPC is optional: without it nimdow-wl runs, but cannot be controlled from
+  # the command line.
+  var ipcSocketFd = -1
+  try:
     ipcSocket = ipc.initIPCSocket()
     ipcSocketFd = ipcSocket.getFd().int
+  except CatchableError:
+    log "IPC disabled, could not create the socket: " & getCurrentExceptionMsg(), lvlError
 
   # Export the display to systemd/D-Bus and start XDG autostart. Runs before
   # the child reaper is installed: the helpers are waited for.
@@ -129,7 +145,8 @@ when isMainModule:
 
   # The selector's data is unused: events are told apart by their fd.
   selector.registerHandle(displayFd, {Event.Read}, 0)
-  selector.registerHandle(ipcSocketFd, {Event.Read}, 0)
+  if ipcSocketFd >= 0:
+    selector.registerHandle(ipcSocketFd, {Event.Read}, 0)
   if quitFd >= 0:
     selector.registerHandle(quitFd.int, {Event.Read}, 0)
 
@@ -191,7 +208,7 @@ when isMainModule:
       if event.fd == displayFd:
         if Event.Read in event.events or Event.Error in event.events:
           displayReadable = true
-      elif event.fd == ipcSocketFd:
+      elif ipcSocketFd >= 0 and event.fd == ipcSocketFd:
         ipcReadable = true
       elif quitFd >= 0 and event.fd == quitFd.int:
         quitRequested = true

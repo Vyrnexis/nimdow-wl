@@ -715,14 +715,19 @@ proc populateKeyComboTable*(this: Config, configTable: TomlTable) =
   guarded "startProcess":
     this.populateExternalProcessSettings(configTable)
 
-proc load*(this: Config, configTable: TomlTable) =
+proc load*(this: Config, configTable: TomlTable): bool {.discardable.} =
   ## Populates the whole config. Never raises: bad entries are logged and skipped.
   ## Actions (`configureAction`) must be registered first, as controls refer to them.
+  ## Returns false when the key bindings are unusable: `[controls]` is not a
+  ## table, or no key binding was created at all.
   this.populateAppRules(configTable)
   this.populateGeneralSettings(configTable)
   this.populateKeyComboTable(configTable)
   guarded "input settings":
     this.populateInputSettings(configTable)
+  let controlsValid =
+    not configTable.hasKey("controls") or configTable["controls"].kind == TomlValueKind.Table
+  result = controlsValid and this.keyComboTable.len > 0
 
 proc parseConfig*(text: string): TomlTable =
   let loadedConfig = parsetoml.parseString(text)

@@ -4,6 +4,7 @@ import
   nativesockets,
   strutils,
   strformat,
+  algorithm,
   times
 
 from posix import kill, errno, recv, poll, TPollfd, Pid, ESRCH, EINTR, EAGAIN, POLLIN,
@@ -51,21 +52,42 @@ proc checkSocketDir() =
   if stat(socketDir.cstring, st) != 0 or st.st_uid != getuid() or (st.st_mode.int and 0o077) != 0:
     raise newException(OSError, socketDir & " is not a private directory of this user")
 
-proc findSocketPath*(): string =
-  ## The socket of the running instance (the newest, if there are several).
+proc findSocketPaths*(): seq[string] =
+  ## The sockets of live instances, newest first. A live PID can belong to an
+  ## unrelated process that reused it (a stale socket): try them in order.
   checkSocketDir()
-  var newest: times.Time
+  var found: seq[(times.Time, string)]
   for kind, filePath in walkDir(socketDir):
     let socketOwner = socketPid(filePath)
     if kind != pcFile or socketOwner < 0 or not socketOwner.isAlive():
       continue
     try:
-      let modified = getLastModificationTime(filePath)
-      if result.len == 0 or modified > newest:
-        result = filePath
-        newest = modified
+      found.add (getLastModificationTime(filePath), filePath)
     except OSError:
       discard
+  found.sort(proc(a, b: (times.Time, string)): int = cmp(b[0], a[0]))
+  for (_, filePath) in found:
+    result.add filePath
+
+proc findSocketPath*(): string =
+  ## The socket of the running instance (the newest, if there are several).
+  let paths = findSocketPaths()
+  if paths.len > 0:
+    result = paths[0]
+
+proc connectToRunning*(): Socket =
+  ## A socket connected to the running instance: the newest socket that accepts
+  ## the connection. Raises OSError when none does.
+  var lastError = "no running instance found in " & socketDir
+  for path in findSocketPaths():
+    let socket = newSocket(AF_UNIX, SOCK_STREAM, IPPROTO_IP)
+    try:
+      socket.connectUnix(path)
+      return socket
+    except OSError:
+      lastError = path & ": " & getCurrentExceptionMsg()
+      socket.close()
+  raise newException(OSError, lastError)
 
 proc deleteOldIPCSockets() =
   ## Removes the sockets of instances that are no longer running.

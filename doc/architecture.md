@@ -78,14 +78,16 @@ Key files in `wm/`:
 1. `cli.handleCommandLineParams()` parses the arguments. A control command is sent to the running instance and the
    process exits (see [Command line client](#command-line-client)). `--version` and `--config <path>` are handled here too.
 2. `newConfig()` and `loadConfigFile()` read the config. If the file is missing or broken, the embedded default config is
-   used so key bindings always exist.
-3. SIGTERM and SIGINT are routed to a self-pipe so the event loop can end cleanly and run the exit procs.
+   used so key bindings always exist. A file given with `--config <path>` is the exception: if it is missing or broken,
+   nimdow-wl prints the error and exits with code 1.
+3. SIGTERM, SIGINT and SIGHUP are routed to a self-pipe so the event loop can end cleanly and run the exit procs.
 4. `newWindowManager()` (`wm/windowmanager.nim`) applies the config, connects to the Wayland display, lists the
    registry (`wl/client.nim`) and binds `river_window_manager_v1`, `river_xkb_bindings_v1`, the optional
    `river_layer_shell_v1`, the input globals, and the bar's globals (compositor, shm, viewporter, fractional scale).
    It then does one roundtrip to receive the initial outputs and seats. If another window manager already runs,
    River sends `unavailable` and nimdow-wl exits.
-5. The IPC socket is created, so early clients can already connect.
+5. The IPC socket is created, so early clients can already connect. If that fails, the error is logged and nimdow-wl
+   runs without IPC.
 6. `startSession()` (`sys/session.nim`) exports the display variables to the systemd user manager and the D-Bus
    activation environment, and starts `nimdow-wl-session.target` (which pulls in XDG autostart). It is skipped when
    `NIMDOW_NO_SESSION` is set, as the tests and `nimble nested` do. The target is stopped again on exit.
@@ -130,7 +132,8 @@ Concepts:
 All three are drawn by nimdow-wl, not by River.
 
 - **Surfaces**: each is a `wl_surface` made into a `river_shell_surface_v1` through the window management protocol,
-  not a layer-shell surface. The bar exists once per monitor (`bar/statusbar.nim`). The hotkey overlay
+  not a layer-shell surface. `wl/shellsurface.nim` (`ShellSurface`) creates it with its shm pool and node, draws and
+  commits a frame (`present`), and destroys it. The bar exists once per monitor (`bar/statusbar.nim`). The hotkey overlay
   (`bar/overlay.nim`) and each tray menu level (`tray/traymenu.nim`) exist only while open.
 - **Drawing**: cairo and pango (hand-written bindings in `wl/cairo.nim`) draw into a double-buffered `wl_shm` pool
   (`wl/shm.nim`). Tray icons (PNG, SVG, SNI pixmaps) are rendered by `tray/icons.nim`, SVG through librsvg (`wl/rsvg.nim`). Fonts and colours are
@@ -164,9 +167,11 @@ is in `tray/watcher_vtable.c`).
 
 1. `cli.nim` takes the first argument; if it is a known command in `wm/commands.nim`, it builds the message
    `nimdow-ipc <command> [argument]`.
-2. `ipc.findSocketPath()` picks the newest live socket `ipc-socket.<pid>` in `$XDG_RUNTIME_DIR/nimdow-wl/`. Without
+2. `ipc.connectToRunning()` tries the live sockets `ipc-socket.<pid>` in `$XDG_RUNTIME_DIR/nimdow-wl/`, newest first,
+   until one accepts the connection (a reused PID can make a stale socket look live). Without
    `XDG_RUNTIME_DIR` it uses a private directory in `/tmp`, which must be owned by the user and closed to others.
-3. The client connects to the Unix socket, sends the message and closes. The running instance accepts it in the
+3. The client sends the message and closes; it exits with code 1 if no instance accepts it or the command is unknown.
+   Everything after the command is passed literally, so an argument may start with a dash. The running instance accepts it in the
    main loop, reads it (at most 64 KiB, with a 20 ms limit for a silent client), and `handleCommand` in
    `src/nimdow.nim` runs it.
 4. `--status` sets the bar text and calls `markDirty`. Other commands go to `runIpcAction` (`wm/actions.nim`), the same
@@ -176,8 +181,10 @@ is in `tray/watcher_vtable.c`).
 ## Config reload and input devices
 
 - **Reload** is the `reloadConfig` command (a key binding or `nimdow-wl --reloadConfig`). There is no file watcher. The file is
-  read strictly: if it is broken, the running config stays. Otherwise the monitors, input settings and tray (started,
-  stopped or re-themed) are updated, and key bindings are recreated in the next manage sequence.
+  read strictly: if it is broken, or its `[controls]` is invalid or yields no key bindings, the running config stays.
+  Otherwise the monitors, input settings and tray (started, stopped or re-themed) are updated, and key bindings are
+  recreated in the next manage sequence. Master counts and widths changed at runtime are kept unless the configured
+  value changed.
 - **Input** (`wm/inputconfig.nim`): River exposes each device as three linked objects (`river_input_device_v1`,
   `river_xkb_keyboard_v1`, `river_libinput_device_v1`). Settings from `[input]` are applied when a device is complete,
   when the keymap is ready and on reload. Unset settings are never sent. None of this needs a manage sequence.

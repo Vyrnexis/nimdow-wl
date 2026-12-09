@@ -58,9 +58,9 @@ proc findNodeByWindow*(this: TaggedClients, window: Window): ClientNode =
     if node.value.window == window:
       return node
 
-proc findLastLayoutNode*( this: TaggedClients): ClientNode =
+proc findLastLayoutNode*(this: TaggedClients): ClientNode =
   for n in this.currClientsReverseIter:
-    if not n.value.isFloating:
+    if n.value.isTiled:
       return n
 
 proc findNextCurrClient*(
@@ -159,5 +159,11 @@ proc selectClient*(this: TaggedClients, window: Window) =
     this.clientSelection.add(foundClient)
 
 proc findFirstSelectedTag*(this: TaggedClients): Tag =
+  ## The selected tag with the lowest id, so the layout of a multi-tag view
+  ## does not depend on the order the tags were toggled in.
+  var firstID = high(TagID) + 1
   for id in this.selectedTags.items:
-    return this.tags[id - 1]
+    if id < firstID:
+      firstID = id
+  if firstID <= high(TagID):
+    return this.tags[firstID - 1]

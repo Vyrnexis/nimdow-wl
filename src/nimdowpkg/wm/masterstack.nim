@@ -1,5 +1,4 @@
 import
-  math,
   client,
   area,
   ../sys/logger
@@ -29,8 +28,7 @@ func edgeGap(this: MasterStackLayout): uint =
 proc setDefaultWidth*(this: MasterStackLayout, offset: LayoutOffset) =
   let screenWidth = calcScreenWidth(this, offset)
   this.widthBasis = screenWidth
-  let pxPercent = math.round(screenWidth.float / 100).int
-  this.widthDiff = (this.defaultWidth - 50) * pxPercent
+  this.widthDiff = (this.defaultWidth - 50) * screenWidth div 100
 
 proc newMasterStackLayout*(
   monitorArea: Area,
@@ -53,18 +51,19 @@ proc newMasterStackLayout*(
   )
   result.setDefaultWidth(layoutOffset)
 
+func calcPaneSpace(this: MasterStackLayout, screenWidth: uint): int =
+  ## The width shared by the master and stack panes (borders included): the
+  ## screen without the edge gaps and the gap between the panes.
+  screenWidth.int - this.edgeGap.int * 2 - this.gapSize.int
+
 proc calcClientWidth*(this: MasterStackLayout, screenWidth: uint): uint =
   ## client width per pane excluding borders & gaps
-  uint max(
-    0,
-    math.round(screenWidth.float / 2).int -
-      (this.borderWidth * 2).int -
-        this.edgeGap.int -
-          math.round(this.gapSize.float * 0.5).int
-  )
+  uint max(0, this.calcPaneSpace(screenWidth) div 2 - (this.borderWidth * 2).int)
 
 proc calculateClientHeight(this: MasterStackLayout, clientsInColumn: uint, screenHeight: uint): uint =
-  ## Calculates the height of a client, including borders.
+  ## Calculates the height of a client (excluding borders) in a column,
+  ## rounded down and at least 1 (0 asks the client to choose its height).
+  ## The pixels lost by rounding are given to the last client (`calcRoundingErr`).
   if clientsInColumn <= 0:
     return 0
 
@@ -74,33 +73,29 @@ proc calculateClientHeight(this: MasterStackLayout, clientsInColumn: uint, scree
         int(clientsInColumn * (this.borderWidth * 2)) -
           int(this.edgeGap * 2)
 
-  if availableHeight <= 0:
-    return 0
+  result = max(1, availableHeight div clientsInColumn.int).uint
 
-  result = math.round(availableHeight.float / clientsInColumn.float).uint
-
-proc calcRoundingErr(this: MasterStackLayout, clientsInColumn, clientHeight, screenHeight: uint): int =
-  ## Calculates the overall rounding error created from diving an imperfect number of pixels.
+proc calcRoundingErr(this: MasterStackLayout, clientsInColumn, clientHeight, screenHeight: uint): uint =
+  ## Calculates the pixels left over by dividing the height unevenly, which the
+  ## last client of the column takes on top of `clientHeight`.
   ## E.g. A screen with a height of 1080px cannot be evenly divided by 7 clients.
-  return
+  if clientsInColumn == 0:
+    return 0
+  uint max(
+    0,
     screenHeight.int -
       int(clientsInColumn * (clientHeight + this.borderWidth * 2)) -
-        int(int(this.gapSize) * int(clientsInColumn) - int(this.gapSize)) -
+        int((clientsInColumn - 1) * this.gapSize) -
           int(this.edgeGap * 2)
+  )
 
 proc calcYPosition(
   this: MasterStackLayout,
   stackIndex,
-  clientsInColumn,
-  clientHeight: uint,
-  roundingError: int
+  clientHeight: uint
 ): uint =
   ## Calculates the y position of a client within a client stack.
-  var pos = int(this.edgeGap) + int(stackIndex * (this.gapSize + clientHeight + this.borderWidth * 2))
-  if stackIndex == clientsInColumn - 1:
-     pos += roundingError
-
-  return max(0, pos).uint
+  this.edgeGap + stackIndex * (this.gapSize + clientHeight + this.borderWidth * 2)
 
 proc layoutSingleClient(
   this: MasterStackLayout,
@@ -133,48 +128,57 @@ proc layoutMultipleClients(
   # Ensure stack size isn't negative
   let stackClientCount = max(0, clientCount.int - this.masterSlots.int).uint
 
-  # If there are only master clients, take up all horizontal space.
-  let normalClientWidth =
-    if masterClientCount == clientCount or masterClientCount == 0:
-      this.calcClientWidth(screenWidth) * 2
-    else:
-      this.calcClientWidth(screenWidth)
+  let hasBothPanes = masterClientCount != clientCount and masterClientCount != 0
 
   let masterClientHeight = this.calculateClientHeight(masterClientCount, screenHeight)
   let stackClientHeight = this.calculateClientHeight(stackClientCount, screenHeight)
 
-  let stackRoundingErr: int = this.calcRoundingErr(stackClientCount, stackClientHeight, screenHeight)
-  let masterRoundingErr: int = this.calcRoundingErr(masterClientCount, masterClientHeight, screenHeight)
+  # The last client of a column takes the pixels lost by rounding.
+  let masterExtraHeight = this.calcRoundingErr(masterClientCount, masterClientHeight, screenHeight)
+  let stackExtraHeight = this.calcRoundingErr(stackClientCount, stackClientHeight, screenHeight)
 
   let outerGap = this.edgeGap
 
-  let stackXPos: uint =
-    if masterClientCount == 0:
-      outerGap
-    else:
-      uint math.round(screenWidth.float / 2).int + math.round(this.gapSize.float / 2).int + this.widthDiff
-
-  let widthDiff =
-    if masterClientCount == clientCount or masterClientCount == 0:
-      0
-    else:
-      this.widthDiff
+  # Total widths of the panes (borders included). Together with the gap they
+  # fill the screen between the edge gaps exactly: the stack takes the odd pixel.
+  var
+    masterX = outerGap.int
+    masterPaneWidth, stackPaneWidth, stackX: int
+  let
+    paneSpace = this.calcPaneSpace(screenWidth)
+    minPaneWidth = this.borderWidth.int * 2 + 1
+  if hasBothPanes:
+    var masterShare = paneSpace div 2 + this.widthDiff
+    if paneSpace >= minPaneWidth * 2:
+      masterShare = clamp(masterShare, minPaneWidth, paneSpace - minPaneWidth)
+    masterPaneWidth = masterShare
+    stackPaneWidth = paneSpace - masterShare
+    stackX = masterX + masterShare + this.gapSize.int
+  else:
+    # A single pane takes up all horizontal space.
+    masterPaneWidth = screenWidth.int - outerGap.int * 2
+    stackPaneWidth = masterPaneWidth
+    stackX = masterX
 
   for (i, client) in clients.pairs():
     var xPos, yPos, clientWidth, clientHeight: uint
     if i.uint < masterClientCount:
       # Master layout
-      xPos = outerGap
-      yPos = this.calcYPosition(i.uint, masterClientCount, masterClientHeight, masterRoundingErr)
+      xPos = masterX.uint
+      yPos = this.calcYPosition(i.uint, masterClientHeight)
       clientHeight = masterClientHeight
-      clientWidth = uint(normalClientWidth.int + widthDiff)
+      if i.uint == masterClientCount - 1:
+        clientHeight += masterExtraHeight
+      clientWidth = max(1, masterPaneWidth - this.borderWidth.int * 2).uint
     else:
       # Stack layout
-      xPos = stackXPos
+      xPos = stackX.uint
       let stackIndex = i.uint - masterClientCount
-      yPos = this.calcYPosition(stackIndex, stackClientCount, stackClientHeight, stackRoundingErr)
+      yPos = this.calcYPosition(stackIndex, stackClientHeight)
       clientHeight = stackClientHeight
-      clientWidth = uint(normalClientWidth.int - widthDiff)
+      if stackIndex == stackClientCount - 1:
+        clientHeight += stackExtraHeight
+      clientWidth = max(1, stackPaneWidth - this.borderWidth.int * 2).uint
 
     client.borderWidth = this.borderWidth
     client.resize(
@@ -197,7 +201,8 @@ proc arrange*(
   let screenHeight = calcScreenHeight(this, offset)
 
   if screenWidth <= 0 or screenHeight <= 0:
-    log "Screen width and height must be > 0!", lvlError
+    # Happens on every layout while the screen is degenerate: not an error.
+    log "Screen width and height must be > 0!", lvlDebug
     return
 
   if clients.len == 1:

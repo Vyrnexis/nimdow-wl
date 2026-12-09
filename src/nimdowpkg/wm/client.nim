@@ -107,6 +107,10 @@ proc `width=`*(this: Client, width: uint) {.inline.} = this.area.width = width
 proc height*(this: Client): uint = this.area.height
 proc `height=`*(this: Client, height: uint) {.inline.} = this.area.height = height
 
+proc isTiled*(this: Client): bool {.inline.} =
+  ## If the layout arranges the client (it is not floating, fullscreen or fixed size).
+  not this.isFloating and not this.isFullscreen and not this.isFixedSize
+
 proc totalWidth*(this: Client): int {.inline.} = this.width.int + this.borderWidth.int * 2
 proc totalHeight*(this: Client): int {.inline.} = this.height.int + this.borderWidth.int * 2
 

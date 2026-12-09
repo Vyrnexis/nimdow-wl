@@ -3,6 +3,7 @@ import
   sets,
   config/configloader,
   wm/client,
+  wm/clientlist,
   wm/monitor,
   wm/tags
 
@@ -38,3 +39,14 @@ describe "Monitor tags":
     let c = newClient(nil)
     m.addClient(c)
     assert c.tagIDs.len == 1
+
+describe "Monitor layout tag":
+
+  it "uses the selected tag with the lowest id regardless of toggle order":
+    let m = newTestMonitor()
+    m.toggleTags(TagID(3))
+    m.toggleTags(TagID(2))
+    assert m.taggedClients.findFirstSelectedTag().id == 1
+    m.toggleTags(TagID(1))
+    assert m.selectedTags.len == 2
+    assert m.taggedClients.findFirstSelectedTag().id == 2

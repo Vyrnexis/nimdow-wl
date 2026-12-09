@@ -177,6 +177,12 @@ proc syncStatusBar*(this: Monitor, isSelected: bool) =
   this.statusBar.update(tagStates.toOpenArray(0, count - 1), title, isSelected)
 
 proc setConfig*(this: Monitor, config: Config) =
+  var oldMasterCounts, oldDefaultWidths: seq[int]
+  for i in 1..this.tags.len:
+    let old = this.monitorSettings.tagSettings[i]
+    oldMasterCounts.add old.numMasterWindows
+    oldDefaultWidths.add old.defaultMasterWidthPercentage
+
   this.windowSettings = config.windowSettings
   if config.monitorSettings.hasKey(this.id):
     this.monitorSettings = config.monitorSettings[this.id]
@@ -194,10 +200,16 @@ proc setConfig*(this: Monitor, config: Config) =
     let tagSetting = this.monitorSettings.tagSettings[i + 1]
     tag.layout.gapSize = this.monitorSettings.layoutSettings.gapSize
     tag.layout.borderWidth = this.windowSettings.borderWidth
-    tag.layout.masterSlots = tagSetting.numMasterWindows.uint
     tag.layout.outerGap = this.monitorSettings.layoutSettings.outerGap
-    tag.layout.defaultWidth = tagSetting.defaultMasterWidthPercentage
-    tag.layout.setDefaultWidth(this.layoutOffset)
+    # The user's live tweaks (master count, master width) survive a reload that
+    # leaves the configured value as it was.
+    if oldMasterCounts[i] != tagSetting.numMasterWindows:
+      tag.layout.masterSlots = tagSetting.numMasterWindows.uint
+    if oldDefaultWidths[i] != tagSetting.defaultMasterWidthPercentage:
+      tag.layout.defaultWidth = tagSetting.defaultMasterWidthPercentage
+      tag.layout.setDefaultWidth(this.layoutOffset)
+    elif tag.layout.calcScreenWidth(this.layoutOffset) != tag.layout.widthBasis:
+      tag.layout.setDefaultWidth(this.layoutOffset)
 
   for client in this.taggedClients.clients:
     if client.borderWidth != 0 or this.monitorSettings.layoutSettings.outerGap > 0:
@@ -245,7 +257,7 @@ proc doLayout*(this: Monitor) =
     tiled.setLen 0
     for node in this.taggedClients.currClientsIter:
       let client = node.value
-      if not client.isFullscreen and not client.isFloating and not client.isFixedSize:
+      if client.isTiled:
         tiled.add client
     tag.layout.arrange(tiled, this.layoutOffset)
   this.layoutDirty = false
@@ -387,18 +399,18 @@ proc moveClientNext*(
 ) =
   ## Moves the client to the next position in the stack.
   var currNode = this.taggedClients.currClientNode
-  if currNode == nil:
+  if currNode == nil or not currNode.value.isTiled:
     return
 
   var node = this.taggedClients.findNextCurrClient(
     currNode.value,
     reversed,
-    (client: Client) => not client.isFloating and not client.isFixedSize
+    (client: Client) => client.isTiled
   )
 
   if node != nil and node.value != nil:
+    # Swaps the clients of the nodes; the moved client stays the selected one.
     swap(currNode, node)
-    this.setSelectedClient(node.value)
     this.doLayout()
 
 proc moveClientNext*(this: Monitor) =

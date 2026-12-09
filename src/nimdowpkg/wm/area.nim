@@ -1,5 +1,3 @@
-import math
-
 type Point*[T] = tuple[x, y: T]
 
 type
@@ -22,8 +20,11 @@ proc contains*(this: Area, x, y: int): bool =
     y < this.y + this.height.int
 
 proc distanceToCenterSquared*(this: Area, x, y: int): float =
-  let center = this.center()
-  return pow(abs(center.x - x.float), 2f) + pow(abs(center.y - y.float), 2f)
+  let
+    center = this.center()
+    dx = center.x - x.float
+    dy = center.y - y.float
+  return dx * dx + dy * dy
 
 proc `$`*(this: Area): string =
   "[x: " & $this.x & ", y: " & $this.y & ", width: " & $this.width & ", height: " & $this.height & "]"

@@ -110,6 +110,11 @@ proc usableArea*(this: Monitor): Area =
     height = max(this.area.height.int - o.top.int - o.bottom.int, 1)
   (this.area.x + o.left.int, this.area.y + o.top.int, width.uint, height.uint)
 
+proc usableBox*(this: Monitor): tuple[x, y, w, h: int] =
+  ## `usableArea` with signed sizes.
+  let usable = this.usableArea()
+  (usable.x, usable.y, usable.width.int, usable.height.int)
+
 proc updateMonitor*(this: Monitor) =
   ## Recomputes the layout offset (bar space) and relayouts, e.g. after the
   ## output geometry changed.
@@ -319,12 +324,9 @@ proc addClient*(this: Monitor, client: Client, assignToSelectedTags: bool = true
     client.tagIDs = {}
     for id in this.selectedTags:
       client.tagIDs.incl(id)
-    # Nothing viewed: fall back to the previous tag, else the first.
+    # Nothing viewed: fall back to the previous tag.
     if client.tagIDs.len == 0:
-      client.tagIDs.incl(
-        if this.previousTagID != 0: this.previousTagID
-        else: this.taggedClients.tags[0].id
-      )
+      client.tagIDs.incl(this.previousTagID)
   this.doLayout()
 
 proc rotateClients*(this: Monitor) =
@@ -375,7 +377,7 @@ proc setSelectedTags*(this: Monitor, tagIDs: varargs[TagID]) =
   this.doLayout()
 
 proc focusNextClient*(this: Monitor, reversed: bool) =
-  ## Focuses the next client in the stack.
+  ## Focuses the next (`reversed`: previous) client in the stack.
   let currClient = this.taggedClients.currClient
   if currClient != nil and currClient.isFullscreen:
     # Fullscreen clients should be the ONLY thing you interact with.
@@ -385,19 +387,8 @@ proc focusNextClient*(this: Monitor, reversed: bool) =
   if node != nil:
     this.setSelectedClient(node.value)
 
-proc focusNextClient*(this: Monitor) =
-  ## Focuses the next client in the stack.
-  this.focusNextClient(false)
-
-proc focusPreviousClient*(this: Monitor) =
-  ## Focuses the previous client in the stack.
-  this.focusNextClient(true)
-
-proc moveClientNext*(
-  this: Monitor,
-  reversed: bool
-) =
-  ## Moves the client to the next position in the stack.
+proc moveClientNext*(this: Monitor, reversed: bool) =
+  ## Moves the client to the next (`reversed`: previous) position in the stack.
   var currNode = this.taggedClients.currClientNode
   if currNode == nil or not currNode.value.isTiled:
     return
@@ -410,16 +401,8 @@ proc moveClientNext*(
 
   if node != nil and node.value != nil:
     # Swaps the clients of the nodes; the moved client stays the selected one.
-    swap(currNode, node)
+    swapValues(currNode, node)
     this.doLayout()
-
-proc moveClientNext*(this: Monitor) =
-  ## Moves the client to the next position in the stack.
-  this.moveClientNext(false)
-
-proc moveClientPrevious*(this: Monitor) =
-  ## Moves the client to the previous position in the stack.
-  this.moveClientNext(true)
 
 proc setFullscreen*(this: Monitor, client: Client, fullscreen: bool) =
   ## Fullscreen is realised by `river_window_v1.fullscreen` in the next manage
@@ -502,24 +485,16 @@ proc centerFloating*(this: Monitor) =
         this.usableArea(), client.width, client.height, client.borderWidth
       )
 
-proc findNext*(monitors: openArray[Monitor], current: Monitor): int =
-  ## Finds the next monitor index from index `i` (exclusive), iterating forward.
-  ## This search will loop the array.
-  for i in countup(monitors.low, monitors.high):
-    if monitors[i] == current:
-      if i == monitors.high:
-        return monitors.low
-      return i + 1
-  return -1
+proc stepIndex*(i, n, delta: int): int =
+  ## `i` moved by `delta` within 0 ..< n, wrapping around.
+  (i + delta + n) mod n
 
-proc findPrevious*(monitors: openArray[Monitor], current: Monitor): int =
-  ## Finds the next monitor index from index `i` (exclusive), iterating backward.
-  ## This search will loop the array.
-  for i in countdown(monitors.high, monitors.low):
+proc findStep*(monitors: openArray[Monitor], current: Monitor, delta: int): int =
+  ## The index of the monitor `delta` places after `current` (before, if
+  ## negative), looping the array. -1 if `current` is not in it.
+  for i in 0 ..< monitors.len:
     if monitors[i] == current:
-      if i == monitors.low:
-        return monitors.high
-      return i - 1
+      return stepIndex(i, monitors.len, delta)
   return -1
 
 proc find*(monitors: OrderedTable[MonitorID, Monitor], x, y: int): Monitor =

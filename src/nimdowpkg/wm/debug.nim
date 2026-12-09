@@ -1,18 +1,16 @@
 import
-  std/[json, sets, math, os, algorithm],
+  std/[json, os, algorithm],
   types,
   clientlist,
   monitor,
-  area,
   ../bar/statusbar,
   ../tray/traymenu,
   ../tray/tray,
   ../wl/protocols/[river_window_management_v1, river_xkb_bindings_v1, river_layer_shell_v1],
   ../sys/logger,
-  listutils,
   inputconfig
 
-proc clientJson(this: WindowManager, client: Client, focused: Client): JsonNode =
+proc clientJson(client: Client, focused: Client): JsonNode =
   var tags: seq[int]
   for id in client.tagIDs:
     tags.add id.int
@@ -49,7 +47,7 @@ proc dumpState*(this: WindowManager, path: string) =
     selectedTags.sort()
     var clients = newJArray()
     for client in monitor.clients.items:
-      clients.add this.clientJson(client, focused)
+      clients.add clientJson(client, focused)
     var trayJson = newJArray()
     if monitor.statusBar != nil and monitor.isStatusBarEnabled:
       for region in monitor.statusBar.trayLayout():
@@ -78,10 +76,10 @@ proc dumpState*(this: WindowManager, path: string) =
     }
   var scratch = newJArray()
   for client in this.scratchpad:
-    scratch.add this.clientJson(client, focused)
+    scratch.add clientJson(client, focused)
   var unassigned = newJArray()
   for client in this.unassigned:
-    unassigned.add this.clientJson(client, focused)
+    unassigned.add clientJson(client, focused)
   let state = %*{
     "locked": this.locked,
     "overlayVisible": this.overlayOpen,
@@ -90,7 +88,7 @@ proc dumpState*(this: WindowManager, path: string) =
     "monitors": monitors,
     "scratchpad": scratch,
     "unassigned": unassigned,
-    "focused": (if focused != nil: this.clientJson(focused, focused) else: newJNull())
+    "focused": (if focused != nil: clientJson(focused, focused) else: newJNull())
   }
   let target =
     if path.len > 0: path

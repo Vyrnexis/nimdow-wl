@@ -1,6 +1,5 @@
 import
-  std/[tables, sets, math],
-  parsetoml,
+  std/tables,
   types,
   outputs,
   windows,
@@ -14,8 +13,7 @@ import
   ../tray/tray,
   ../config/configloader,
   ../wl/protocols/[river_window_management_v1, river_xkb_bindings_v1, river_layer_shell_v1],
-  ../sys/logger,
-  listutils
+  ../sys/logger
 
 proc tagSignature(this: WindowManager): seq[int] =
   ## The selected tags of all monitors, as one bit mask per monitor (after its ID).
@@ -47,8 +45,7 @@ proc manageMenu(this: WindowManager) =
       let monitor = this.monitors.find(session.anchorX, session.anchorY)
       if monitor != nil and monitor.statusBar != nil and monitor.isStatusBarEnabled:
         bar = monitor.statusBar
-        let usable = monitor.usableArea()
-        area = (usable.x.int, usable.y.int, usable.width.int, usable.height.int)
+        area = monitor.usableBox()
   this.menu.manage(this.tray, bar, area)
 
   # The tooltip of the tray icon under the pointer.
@@ -57,12 +54,10 @@ proc manageMenu(this: WindowManager) =
     hoverArea: tuple[x, y, w, h: int]
   let hovered = this.menu.hoverBar()
   if hovered != nil:
-    for monitor in this.monitors.values():
-      if monitor.statusBar == hovered and monitor.isStatusBarEnabled:
-        hoverBar = hovered
-        let usable = monitor.usableArea()
-        hoverArea = (usable.x.int, usable.y.int, usable.width.int, usable.height.int)
-        break
+    let monitor = this.monitorOfBar(hovered)
+    if monitor != nil and monitor.isStatusBarEnabled:
+      hoverBar = hovered
+      hoverArea = monitor.usableBox()
   this.menu.manageTooltip(this.tray, hoverBar, hoverArea)
 
 proc timerTimeoutMs*(this: WindowManager): int =
@@ -205,8 +200,9 @@ proc applyManageState(this: WindowManager) =
     var x, y: int
     let client = this.warpClient
     if client != nil and not client.isFullscreen and client.isVisible:
-      x = client.x + client.totalWidth div 2
-      y = client.y + client.totalHeight div 2
+      let middle = client.center
+      x = middle.x
+      y = middle.y
     else:
       let center = this.warpMonitor.area.center()
       x = center.x.int
@@ -214,6 +210,10 @@ proc applyManageState(this: WindowManager) =
     river_seat_v1_pointer_warp(this.seats[0].obj, x.int32, y.int32)
   this.warpMonitor = nil
   this.warpClient = nil
+
+proc opEdges(kind: PointerRequestKind, resizeEdges: uint32): uint32 =
+  ## The edges an interactive op starts with: none for a move.
+  if kind == prMove: 0'u32 else: resizeEdges
 
 proc onManageStart*(this: WindowManager) =
   this.syncOutputs()
@@ -257,15 +257,14 @@ proc onManageStart*(this: WindowManager) =
         if seat.obj == client.pointerRequestSeat:
           this.startSeatOp(
             seat, client, client.pointerRequest,
-            if client.pointerRequest == prMove: 0'u32
-            else: client.pointerRequestEdges
+            opEdges(client.pointerRequest, client.pointerRequestEdges)
           )
       client.pointerRequest = prNone
 
   # Click-to-focus.
   for seat in this.seats:
     if seat.interacted != nil:
-      let client = this.findClient(seat.interacted)
+      let client = seat.interacted.clientOf
       seat.interacted = nil
       if seat.layerFocus == lfNonExclusive:
         # A click on a window takes focus back from the layer surface.
@@ -285,9 +284,8 @@ proc onManageStart*(this: WindowManager) =
     seat.pendingPointerOp = prNone
     if pending != prNone and seat.hovered != nil:
       this.startSeatOp(
-        seat, this.findClient(seat.hovered), pending,
-        if pending == prMove: 0'u32
-        else: RIVER_WINDOW_V1_EDGES_BOTTOM or RIVER_WINDOW_V1_EDGES_RIGHT
+        seat, seat.hovered.clientOf, pending,
+        opEdges(pending, RIVER_WINDOW_V1_EDGES_BOTTOM or RIVER_WINDOW_V1_EDGES_RIGHT)
       )
 
   # Key bindings. Actions may reload the config, so work on a copy.

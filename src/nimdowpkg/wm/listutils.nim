@@ -8,8 +8,7 @@ iterator reverseNodes*[T](L: SomeLinkedList[T]): SomeLinkedNode[T] {.inline, clo
     yield it
     it = it.prev
 
-proc swap*[T](a, b: var DoublyLinkedNode[T]) =
-  let temp = a.value
-  a.value = b.value
-  b.value = temp
+proc swapValues*[T](a, b: DoublyLinkedNode[T]) =
+  ## Swaps the values of the nodes (the nodes stay where they are in the list).
+  swap(a.value, b.value)
 

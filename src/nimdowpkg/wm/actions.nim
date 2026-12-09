@@ -1,5 +1,5 @@
 import
-  std/[options, tables, sets, math],
+  std/[options, tables],
   parsetoml,
   types,
   outputs,
@@ -29,23 +29,18 @@ proc findRelativeTag*(this: WindowManager, offset: int): Tag =
     tagNumber = this.selectedMonitor.tags.len
   return this.selectedMonitor.tags[tagNumber - 1]
 
-proc increaseMasterCount(this: WindowManager) =
+template withLayout(this: WindowManager, layout, body: untyped) =
+  ## Runs `body` with the layout of the first selected tag (if there is one).
   let firstSelectedTag = this.selectedMonitor.taggedClients.findFirstSelectedTag()
-  if firstSelectedTag == nil:
-    return
+  if firstSelectedTag != nil:
+    let layout {.inject.} = firstSelectedTag.layout
+    body
 
-  firstSelectedTag.layout.masterSlots.inc
-  this.selectedMonitor.doLayout()
-
-proc decreaseMasterCount(this: WindowManager) =
-  let firstSelectedTag = this.selectedMonitor.taggedClients.findFirstSelectedTag()
-  if firstSelectedTag == nil:
-    return
-
-  let layout = firstSelectedTag.layout
-  if layout.masterSlots > 0:
-    layout.masterSlots.dec
-    this.selectedMonitor.doLayout()
+proc modMasterCount(this: WindowManager, delta: int) =
+  this.withLayout(layout):
+    if delta > 0 or layout.masterSlots > 0:
+      layout.masterSlots = (layout.masterSlots.int + delta).uint
+      this.selectedMonitor.doLayout()
 
 proc goToTag*(this: WindowManager, tagID: TagID) =
   # Check if only the same tag is shown
@@ -60,7 +55,7 @@ proc goToTag*(this: WindowManager, tagID: TagID) =
       break
 
     # If attempting to select the same single tag, view the previous tag instead.
-    if this.selectedMonitor.previousTagID != 0 and selectedTag == destTag:
+    if selectedTag == destTag:
       destTag = this.selectedMonitor.previousTagID
 
     # Swap the previous tag.
@@ -68,26 +63,17 @@ proc goToTag*(this: WindowManager, tagID: TagID) =
 
   this.selectedMonitor.setSelectedTags(destTag)
 
-proc modWidthDiff(this: WindowManager, diff: int) =
-  let firstTag = this.selectedMonitor.taggedClients.findFirstSelectedTag
-  if firstTag == nil:
-    return
-  let
-    layout = firstTag.layout
-    screenWidth = layout.calcScreenWidth(this.selectedMonitor.layoutOffset)
-
-  if
-    (diff > 0 and layout.widthDiff < 0) or
-    (diff < 0 and layout.widthDiff > 0) or
-    layout.calcClientWidth(screenWidth.uint).int - abs(layout.widthDiff) - abs(diff) > 0:
-      layout.widthDiff += diff
-      this.selectedMonitor.doLayout()
-
-proc increaseMasterWidth(this: WindowManager) =
-  this.modWidthDiff(this.selectedMonitor.monitorSettings.layoutSettings.resizeStep.int)
-
-proc decreaseMasterWidth(this: WindowManager) =
-  this.modWidthDiff(-this.selectedMonitor.monitorSettings.layoutSettings.resizeStep.int)
+proc modMasterWidth(this: WindowManager, sign: int) =
+  ## Widens (`sign` 1) or narrows (-1) the master area by the resize step.
+  let diff = sign * this.selectedMonitor.monitorSettings.layoutSettings.resizeStep.int
+  this.withLayout(layout):
+    let screenWidth = layout.calcScreenWidth(this.selectedMonitor.layoutOffset)
+    if
+      (diff > 0 and layout.widthDiff < 0) or
+      (diff < 0 and layout.widthDiff > 0) or
+      layout.calcClientWidth(screenWidth.uint).int - abs(layout.widthDiff) - abs(diff) > 0:
+        layout.widthDiff += diff
+        this.selectedMonitor.doLayout()
 
 proc destroySelectedWindow*(this: WindowManager) =
   ## Asks the selected window to close (sent during the next manage sequence).
@@ -107,11 +93,8 @@ proc focusMonitorIndex(this: WindowManager, index: int) =
   if index in 0 .. this.sortedMonitors().high:
     this.focusMonitor(this.sortedMonitors()[index])
 
-proc focusNextMonitor(this: WindowManager) =
-  this.focusMonitorIndex(this.sortedMonitors().findNext(this.selectedMonitor))
-
-proc focusPreviousMonitor(this: WindowManager) =
-  this.focusMonitorIndex(this.sortedMonitors().findPrevious(this.selectedMonitor))
+proc focusMonitorStep(this: WindowManager, delta: int) =
+  this.focusMonitorIndex(this.sortedMonitors().findStep(this.selectedMonitor, delta))
 
 proc moveClientToMonitor*(
   this: WindowManager,
@@ -145,13 +128,8 @@ proc moveSelectedClientToMonitor(this: WindowManager, destination: Monitor) =
   if client != nil:
     this.moveClientToMonitor(client, destination)
 
-proc moveWindowToNextMonitor(this: WindowManager) =
-  let i = this.sortedMonitors().findNext(this.selectedMonitor)
-  if i >= 0:
-    this.moveSelectedClientToMonitor(this.sortedMonitors()[i])
-
-proc moveWindowToPreviousMonitor(this: WindowManager) =
-  let i = this.sortedMonitors().findPrevious(this.selectedMonitor)
+proc moveWindowToMonitorStep(this: WindowManager, delta: int) =
+  let i = this.sortedMonitors().findStep(this.selectedMonitor, delta)
   if i >= 0:
     this.moveSelectedClientToMonitor(this.sortedMonitors()[i])
 
@@ -250,153 +228,102 @@ proc reloadConfig*(this: WindowManager) =
   # Bindings are re-created from the new key combos in the next manage sequence.
   this.bindingsDirty = true
 
-template createControl(keyCombo: untyped, id: string, action: untyped) =
-  this.config.configureAction(id, proc(keyCombo: KeyCombo) = action)
+template withTagArg(this: WindowManager, key: string, tagID, body: untyped) =
+  ## Runs `body` with the tag number in the action argument `key` (if valid).
+  let tagIDOpt = this.selectedMonitor.tagIDFromArg(key)
+  if tagIDOpt.isSome:
+    let tagID {.inject.} = tagIDOpt.get
+    body
+
+proc goToRelativeTag(this: WindowManager, offset: int, moveWindow: bool) =
+  ## Views (or, with `moveWindow`, moves the selected window to) the tag
+  ## `offset` places from the selected one.
+  let tag = this.findRelativeTag(offset)
+  if tag != nil:
+    if moveWindow:
+      this.selectedMonitor.moveSelectedWindowToTag(tag.id)
+    else:
+      this.goToTag(tag.id)
+
+proc stepFloating(this: WindowManager, dx, dy, dw, dh: int) =
+  ## Moves/resizes the selected floating window by the configured steps.
+  let step = this.selectedMonitor.windowSettings.floatingStep
+  this.selectedMonitor.adjustFloating(dx * step, dy * step, dw * step, dh * step)
+
+proc perform(this: WindowManager, command: WMCommand, key: string) =
+  ## Runs a command. `key` is its argument: the key name of the key combo, or
+  ## the IPC argument (a tag number for tag actions, the file for `dumpState`).
+  case command
+  of wmcReloadConfig: this.reloadConfig()
+  of wmcIncreaseMasterCount: this.modMasterCount(1)
+  of wmcDecreaseMasterCount: this.modMasterCount(-1)
+  of wmcMoveWindowToPreviousMonitor: this.moveWindowToMonitorStep(-1)
+  of wmcMoveWindowToNextMonitor: this.moveWindowToMonitorStep(1)
+  of wmcFocusPreviousMonitor: this.focusMonitorStep(-1)
+  of wmcFocusNextMonitor: this.focusMonitorStep(1)
+  of wmcGoToTag:
+    this.withTagArg(key, tagID):
+      this.goToTag(tagID)
+  of wmcGoToLeftTag: this.goToRelativeTag(-1, moveWindow = false)
+  of wmcGoToRightTag: this.goToRelativeTag(1, moveWindow = false)
+  of wmcMoveWindowToLeftTag: this.goToRelativeTag(-1, moveWindow = true)
+  of wmcMoveWindowToRightTag: this.goToRelativeTag(1, moveWindow = true)
+  of wmcGoToPreviousTag:
+    this.goToTag(this.selectedMonitor.previousTagID)
+  of wmcMoveWindowToPreviousTag:
+    this.selectedMonitor.moveSelectedWindowToTag(this.selectedMonitor.previousTagID)
+  of wmcToggleTagView:
+    this.withTagArg(key, tagID):
+      this.selectedMonitor.toggleTags(tagID)
+  of wmcToggleWindowTag:
+    this.selectedMonitor.taggedClients.withSomeCurrClient(client):
+      this.withTagArg(key, tagID):
+        this.selectedMonitor.toggleTagsForClient(client, tagID)
+  of wmcFocusNext: this.selectedMonitor.focusNextClient(reversed = false)
+  of wmcFocusPrevious: this.selectedMonitor.focusNextClient(reversed = true)
+  of wmcMoveWindowPrevious: this.selectedMonitor.moveClientNext(reversed = true)
+  of wmcMoveWindowNext: this.selectedMonitor.moveClientNext(reversed = false)
+  of wmcMoveWindowToTag:
+    this.withTagArg(key, tagID):
+      this.selectedMonitor.moveSelectedWindowToTag(tagID)
+  of wmcToggleFullscreen: this.selectedMonitor.toggleFullscreenForSelectedClient()
+  of wmcDestroySelectedWindow: this.destroySelectedWindow()
+  of wmcToggleFloating: this.selectedMonitor.toggleFloatingForSelectedClient()
+  of wmcMoveFloatingLeft: this.stepFloating(-1, 0, 0, 0)
+  of wmcMoveFloatingDown: this.stepFloating(0, 1, 0, 0)
+  of wmcMoveFloatingUp: this.stepFloating(0, -1, 0, 0)
+  of wmcMoveFloatingRight: this.stepFloating(1, 0, 0, 0)
+  of wmcResizeFloatingNarrower: this.stepFloating(0, 0, -1, 0)
+  of wmcResizeFloatingTaller: this.stepFloating(0, 0, 0, 1)
+  of wmcResizeFloatingShorter: this.stepFloating(0, 0, 0, -1)
+  of wmcResizeFloatingWider: this.stepFloating(0, 0, 1, 0)
+  of wmcCenterFloating: this.selectedMonitor.centerFloating()
+  of wmcIncreaseMasterWidth: this.modMasterWidth(1)
+  of wmcDecreaseMasterWidth: this.modMasterWidth(-1)
+  of wmcMoveWindowToScratchpad: this.moveWindowToScratchpad()
+  of wmcPopScratchpad: this.popScratchpad()
+  of wmcRotateclients: this.selectedMonitor.rotateClients()
+  of wmcToggleStatusBar: this.selectedMonitor.toggleStatusBar()
+  of wmcDumpState: this.dumpState(key) # The key is the output file.
+  # Ends the whole River session (killing nimdow alone leaves River running).
+  of wmcExitSession: river_window_manager_v1_exit_session(this.manager)
+  of wmcLockSession:
+    if not spawnShell(this.config.lockCommand):
+      log "Failed to start the lock command: " & this.config.lockCommand, lvlWarn
+  of wmcToggleHotkeyOverlay: this.toggleOverlay()
+  of wmcStatus: discard # Handled by the IPC server, not an action.
 
 proc mapConfigActions*(this: WindowManager) =
   ## Maps available user configuration options to window manager actions.
   ## The `key` of the key combo is the argument for tag actions (a tag number).
-  createControl(keyCombo, $wmcReloadConfig):
-    this.reloadConfig()
-
-  createControl(keyCombo, $wmcIncreaseMasterCount):
-    this.increaseMasterCount()
-
-  createControl(keyCombo, $wmcDecreaseMasterCount):
-    this.decreaseMasterCount()
-
-  createControl(keyCombo, $wmcMoveWindowToPreviousMonitor):
-    this.moveWindowToPreviousMonitor()
-
-  createControl(keyCombo, $wmcMoveWindowToNextMonitor):
-    this.moveWindowToNextMonitor()
-
-  createControl(keyCombo, $wmcFocusPreviousMonitor):
-    this.focusPreviousMonitor()
-
-  createControl(keyCombo, $wmcFocusNextMonitor):
-    this.focusNextMonitor()
-
-  createControl(keyCombo, $wmcGoToTag):
-    var tagIDOpt = this.selectedMonitor.tagIDFromArg(keyCombo.key)
-    if tagIDOpt.isSome:
-      this.goToTag(tagIDOpt.get)
-
-  createControl(keyCombo, $wmcGoToLeftTag):
-    let leftTag = this.findRelativeTag(-1)
-    if leftTag != nil:
-      this.goToTag(leftTag.id)
-
-  createControl(keyCombo, $wmcGoToRightTag):
-    let rightTag = this.findRelativeTag(1)
-    if rightTag != nil:
-      this.goToTag(rightTag.id)
-
-  createControl(keyCombo, $wmcGoToPreviousTag):
-    var previousTag = this.selectedMonitor.previousTagID
-    if previousTag != 0:
-      this.goToTag(previousTag)
-
-  createControl(keyCombo, $wmcMoveWindowToPreviousTag):
-    var previousTagID = this.selectedMonitor.previousTagID
-    if previousTagID != 0:
-      this.selectedMonitor.moveSelectedWindowToTag(previousTagID)
-
-  createControl(keyCombo, $wmcToggleTagView):
-    let tagIDOpt = this.selectedMonitor.tagIDFromArg(keyCombo.key)
-    if tagIDOpt.isSome:
-      this.selectedMonitor.toggleTags(tagIDOpt.get)
-
-  createControl(keyCombo, $wmcToggleWindowTag):
-    this.selectedMonitor.taggedClients.withSomeCurrClient(client):
-      let tagIDOpt = this.selectedMonitor.tagIDFromArg(keyCombo.key)
-      if tagIDOpt.isSome:
-        this.selectedMonitor.toggleTagsForClient(client, tagIDOpt.get)
-
-  createControl(keyCombo, $wmcFocusNext):
-    this.selectedMonitor.focusNextClient()
-
-  createControl(keyCombo, $wmcFocusPrevious):
-    this.selectedMonitor.focusPreviousClient()
-
-  createControl(keyCombo, $wmcMoveWindowPrevious):
-    this.selectedMonitor.moveClientPrevious()
-
-  createControl(keyCombo, $wmcMoveWindowNext):
-    this.selectedMonitor.moveClientNext()
-
-  createControl(keyCombo, $wmcMoveWindowToTag):
-    let tagIDOpt = this.selectedMonitor.tagIDFromArg(keyCombo.key)
-    if tagIDOpt.isSome:
-      this.selectedMonitor.moveSelectedWindowToTag(tagIDOpt.get)
-
-  createControl(keyCombo, $wmcMoveWindowToLeftTag):
-    let leftTag = this.findRelativeTag(-1)
-    if leftTag != nil:
-      this.selectedMonitor.moveSelectedWindowToTag(leftTag.id)
-
-  createControl(keyCombo, $wmcMoveWindowToRightTag):
-    let rightTag = this.findRelativeTag(1)
-    if rightTag != nil:
-      this.selectedMonitor.moveSelectedWindowToTag(rightTag.id)
-
-  createControl(keyCombo, $wmcToggleFullscreen):
-    this.selectedMonitor.toggleFullscreenForSelectedClient()
-
-  createControl(keyCombo, $wmcDestroySelectedWindow):
-    this.destroySelectedWindow()
-
-  createControl(keyCombo, $wmcToggleFloating):
-    this.selectedMonitor.toggleFloatingForSelectedClient()
-
-  const floatingSteps = [
-    ($wmcMoveFloatingLeft, -1, 0, 0, 0), ($wmcMoveFloatingDown, 0, 1, 0, 0),
-    ($wmcMoveFloatingUp, 0, -1, 0, 0), ($wmcMoveFloatingRight, 1, 0, 0, 0),
-    ($wmcResizeFloatingNarrower, 0, 0, -1, 0), ($wmcResizeFloatingTaller, 0, 0, 0, 1),
-    ($wmcResizeFloatingShorter, 0, 0, 0, -1), ($wmcResizeFloatingWider, 0, 0, 1, 0)
-  ]
-  for i in 0 ..< floatingSteps.len:
+  for command in WMCommand:
+    if command == wmcStatus:
+      continue
     closureScope:
-      let (id, dx, dy, dw, dh) = floatingSteps[i]
-      createControl(keyCombo, id):
-        let step = this.selectedMonitor.windowSettings.floatingStep
-        this.selectedMonitor.adjustFloating(dx * step, dy * step, dw * step, dh * step)
-
-  createControl(keyCombo, $wmcCenterFloating):
-    this.selectedMonitor.centerFloating()
-
-  createControl(keyCombo, $wmcIncreaseMasterWidth):
-    this.increaseMasterWidth()
-
-  createControl(keyCombo, $wmcDecreaseMasterWidth):
-    this.decreaseMasterWidth()
-
-  createControl(keyCombo, $wmcMoveWindowToScratchpad):
-    this.moveWindowToScratchpad()
-
-  createControl(keyCombo, $wmcPopScratchpad):
-    this.popScratchpad()
-
-  createControl(keyCombo, $wmcRotateclients):
-    this.selectedMonitor.rotateClients()
-
-  createControl(keyCombo, $wmcToggleStatusBar):
-    this.selectedMonitor.toggleStatusBar()
-
-  # The key is the output file (see `dumpState`).
-  createControl(keyCombo, $wmcDumpState):
-    this.dumpState(keyCombo.key)
-
-  # Ends the whole River session (killing nimdow alone leaves River running).
-  createControl(keyCombo, $wmcExitSession):
-    river_window_manager_v1_exit_session(this.manager)
-
-  createControl(keyCombo, $wmcLockSession):
-    if not spawnShell(this.config.lockCommand):
-      log "Failed to start the lock command: " & this.config.lockCommand, lvlWarn
-
-  createControl(keyCombo, $wmcToggleHotkeyOverlay):
-    this.toggleOverlay()
+      let command = command
+      this.config.configureAction(
+        $command, proc(keyCombo: KeyCombo) = this.perform(command, keyCombo.key)
+      )
 
 proc runAction(this: WindowManager, command: string, key: string) =
   ## Runs a configured action, never letting its failure take the manager down.

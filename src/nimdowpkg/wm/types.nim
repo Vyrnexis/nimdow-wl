@@ -1,6 +1,5 @@
 import
-  std/[json, tables, math, strutils, sequtils, algorithm],
-  parsetoml,
+  std/[tables, algorithm],
   clientlist,
   monitor,
   area,
@@ -153,6 +152,18 @@ proc findClient*(this: WindowManager, window: Window): Client =
   for client in this.scratchpad:
     if client.window == window:
       return client
+
+proc clientOf*(window: Window): Client =
+  ## The client of a River window (nil for nil): `wmWindow` sets it as the
+  ## window's user data. Cheaper than `findClient`.
+  if window != nil:
+    result = cast[Client](river_window_v1_get_user_data(window))
+
+proc monitorOfBar*(this: WindowManager, bar: StatusBar): Monitor =
+  ## The monitor showing the bar (nil: none).
+  for monitor in this.monitors.values():
+    if monitor.statusBar == bar:
+      return monitor
 
 proc sortedMonitors*(this: WindowManager): lent seq[Monitor] =
   ## Monitors ordered by position (x, then y). A view of the cache: do not

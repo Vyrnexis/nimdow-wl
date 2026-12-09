@@ -210,11 +210,7 @@ proc handleBarClicks*(this: WindowManager) =
   let clicks = this.barCtx.clicks
   this.barCtx.clicks.setLen 0
   for click in clicks:
-    var monitor: Monitor
-    for m in this.monitors.values():
-      if m.statusBar == click.bar:
-        monitor = m
-        break
+    let monitor = this.monitorOfBar(click.bar)
     if monitor == nil:
       continue
     this.selectedMonitor = monitor
@@ -345,8 +341,7 @@ proc manageSeatOp*(this: WindowManager, seat: Seat) =
     if started:
       # Dropped on another monitor: the client belongs to that monitor now.
       let
-        centerX = client.x + client.totalWidth div 2
-        centerY = client.y + client.totalHeight div 2
-        target = this.monitors.find(centerX, centerY)
+        middle = client.center
+        target = this.monitors.find(middle.x, middle.y)
       if target != nil and target != monitor:
         this.moveClientToMonitor(client, target, keepPosition = true)

@@ -114,6 +114,10 @@ proc isTiled*(this: Client): bool {.inline.} =
 proc totalWidth*(this: Client): int {.inline.} = this.width.int + this.borderWidth.int * 2
 proc totalHeight*(this: Client): int {.inline.} = this.height.int + this.borderWidth.int * 2
 
+proc center*(this: Client): Point[int] =
+  ## The middle of the client including its border.
+  (this.x + this.totalWidth div 2, this.y + this.totalHeight div 2)
+
 proc resize*(this: Client, x, y: int, width, height: uint) =
   ## Records the desired area (excluding border); applied on the next manage/render.
   this.area = (x, y, width, height)

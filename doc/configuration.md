@@ -27,7 +27,17 @@ file is never overwritten) and loaded. If the copy fails (e.g. a read-only home)
 `/usr/share/nimdow-wl/config.default.toml` is a reference copy.
 
 The default modifier is Super. Reload the config with Super+Shift+R. Use `nimdow-wl --config ./other.toml` to
-start with another file.
+start with another file; if that file is missing or has a syntax error, nimdow-wl exits with an error instead of
+falling back to the default config.
+
+**Invalid values.** A value of the wrong type or out of range is logged and the default is used; numbers above a
+sane limit (e.g. 1000 px for gaps and borders, 500 px for `barHeight`) are clamped. Colours are six hex digits, with
+or without a leading `#` (`"#ff8000"`); other forms such as `"#fff"` are rejected. Monitor tables use plain
+numbers from 1 (`[monitors.2]`, not `[monitors.02]`).
+
+**Reload.** A reload keeps the running config if the file has a syntax error, if `[controls]` is not a table, or if
+it would leave no key bindings. Master counts and widths changed with key bindings are kept unless their configured
+value changed.
 
 ## App rules
 
@@ -38,7 +48,9 @@ rule wins. `class` and `instance` are both compared with the window's `app_id`.
 
 - Matching is exact and case-sensitive.
 - A leading and/or trailing `*` matches a suffix, prefix or substring: `"*term"`, `"foot*"`, `"*foo*"`.
-- An empty or missing field matches everything.
+- An empty or missing field matches everything, but a rule needs at least one of `class`, `instance` or `title`:
+  a rule without any is skipped with a warning (so a typo such as `clas` cannot make it match every window).
+- Unknown keys are logged.
 
 **Keys.**
 

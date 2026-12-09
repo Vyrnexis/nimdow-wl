@@ -151,6 +151,8 @@ Prints the version information.
 .TP
 .BI \-c " FILE" "\fR, \fB\-\-config=\fIFILE\fR"
 Starts nimdow-wl with the given config file.
+If it is missing or cannot be parsed, nimdow-wl prints the error and exits with status 1
+instead of falling back to the default config.
 .
 .SS "Special IPC Commands"
 .TP
@@ -175,6 +177,9 @@ is the same as
 .BR "nimdow-wl togglefloating" .
 Commands that take a tag number are used as
 .BR "nimdow-wl gototag 3" .
+Everything after the command is taken literally, so a value may start with a dash.
+The client exits with status 1 when no running instance accepted the command
+or the command is unknown, and with 0 when it was sent.
 .
 .TP
 .BR --reload-config
@@ -428,6 +433,9 @@ are compared with the app_id).
 Matching is exact and case-sensitive;
 a leading and/or trailing * matches a suffix, prefix or substring,
 and an empty field matches everything.
+A rule needs at least one of
+.BR class ", " instance " or " title ;
+a rule without any is skipped, and unknown keys are logged.
 Effects:
 .B monitor
 (1 is the first),

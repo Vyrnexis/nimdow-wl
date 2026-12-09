@@ -189,6 +189,8 @@ proc flush*(this: StatusBar, x, y, width: int, visible: bool) =
       river_shell_surface_v1_sync_next_commit(this.shell)
       wl_surface_attach(this.scaled.surface, nil, 0, 0)
       wl_surface_commit(this.scaled.surface)
+    # A hidden bar keeps no buffers; `resize` allocates them again on show.
+    this.pool.destroy()
     this.drawn = this.wanted
     return
 

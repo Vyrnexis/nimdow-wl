@@ -36,8 +36,22 @@ type
   TextInfo* = object
     valid*: bool
     width*, height*: int
-    ## x offset of each character from the start of the text.
-    characters*: seq[int]
+
+  ClickKind* = enum
+    ckNone, ckTag, ckTitle, ckStatus
+
+  ## A clickable region of the last draw. The x offsets of its characters are
+  ## only worked out when it is clicked (`regionAt`), from what it shows.
+  Clickable* = object
+    start*, stop*: int
+    kind*: ClickKind
+    ## ckTag: the tag. ckTitle: the width the title is ellipsized to (-1: not).
+    ## ckStatus: the first run of the region.
+    first*: int
+    ## ckStatus: the run after the last one of the region.
+    last*: int
+    ## x of the text (ckTag, ckTitle) or of the first run (ckStatus).
+    textX*: int
 
   ## A piece of the status with the same colors and font.
   Run* = object
@@ -91,7 +105,7 @@ type
     layout*: PangoLayout
     # Drawing context, only valid while drawing.
     cr*: Cairo
-    clickables*: seq[tuple[start: int, stop: int, characters: seq[int]]]
+    clickables*: seq[Clickable]
     tray*: Tray
     ## The tray icons as drawn last (surface coordinates), see `trayLayout`.
     trayRegions*: seq[TrayRegion]

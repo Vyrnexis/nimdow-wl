@@ -60,3 +60,29 @@ describe "status parsing":
     let p = parse("\e[38;2;300;0;0ma\e[38;2;1;2;3mb")
     assert p.runs[0].fg == -1
     assert p.runs[1].fg == 0x010203
+
+  it "replaces NUL and other control characters, keeping ESC and the separator":
+    assert sanitize("a\0b\x01c\x07d") == "a b c d"
+    assert sanitize("a\0b", keepBell = true) == "a b"
+    assert sanitize("a\x07b", keepBell = true) == "a\x07b"
+    assert sanitize("a\e[31mb\x1Fc") == "a\e[31mb\x1Fc"
+    assert sanitize("a\tb\nc\rd") == "a b c d"
+    assert sanitize("plain é€") == "plain é€"
+
+  it "drops OSC strings ended by BEL or ST":
+    let p = parse("a\e]0;some title\ab\e]8;;http://x\e\\c")
+    assert p.runs.len == 1 and p.runs[0].text == "abc"
+    assert p.runs[0].count == 3
+    let q = parse("x\e]0;unterminated")
+    assert q.runs.len == 1 and q.runs[0].text == "x"
+
+  it "reads a BEL outside of an OSC string as a space":
+    let p = parse("a\ab")
+    assert p.runs[0].text == "a b"
+
+  it "drops two-byte escapes with intermediates":
+    let p = parse("a\e(Bb\e)0c\e#8d")
+    assert p.runs.len == 1 and p.runs[0].text == "abcd"
+    # Without a final byte: only what is there is dropped.
+    let q = parse("a\e(")
+    assert q.runs[0].text == "a"

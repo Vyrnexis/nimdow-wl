@@ -227,6 +227,9 @@ proc setContent*(this: HotkeyOverlay, config: Config, settings: BarSettings) =
   this.settings = settings
   this.fonts = this.ctx.fontSetFor(settings.fonts)
   this.sections = overlayContent(config)
+  if this.sections.len == 0:
+    # Not a sliver: one row.
+    this.sections = @[OverlaySection(title: "No key bindings")]
   inc this.gen
 
 proc open*(this: HotkeyOverlay, scale120: int) =
@@ -251,6 +254,9 @@ proc open*(this: HotkeyOverlay, scale120: int) =
   this.target = InputTarget(
     surface: this.scaled.surface, scale120: this.scaled.scale120,
     button: proc(button, x, y: int) =
+      # Only the left button closes it: scrolling and the other buttons do not.
+      if button != 1:
+        return
       overlay.clicked = true
       if ctx.requestManage != nil:
         ctx.requestManage()

@@ -1,5 +1,5 @@
 import
-  std/[unicode, strutils, tables, math, sequtils],
+  std/[unicode, strutils, tables, math],
   types,
   fonts,
   statusparse,
@@ -70,19 +70,32 @@ proc pixelSize(layout: PangoLayout): tuple[w, h: int] =
   pango_layout_get_pixel_size(layout, addr w, addr h)
   (w.int, h.int)
 
-proc measure(layout: PangoLayout, text: string): TextInfo =
-  ## Size of the laid out text and the x offset of each of its characters.
+proc measure(layout: PangoLayout): TextInfo =
+  ## Size of the laid out text.
   let (w, h) = layout.pixelSize()
-  result.valid = true
-  result.width = w
-  result.height = h
-  result.characters = newSeqOfCap[int](text.len)
+  TextInfo(valid: true, width: w, height: h)
+
+proc characterOffsets(layout: PangoLayout, text: string): seq[int] =
+  ## The x offset of each character of the laid out text from its start. Costs a
+  ## pango call per character: only used for the clicked region.
+  result = newSeqOfCap[int](text.len)
   var i = 0
   while i < text.len:
     var rect: PangoRectangle
     pango_layout_index_to_pos(layout, i.cint, addr rect)
-    result.characters.add rect.x div PANGO_SCALE
+    result.add rect.x div PANGO_SCALE
     i += max(1, runeLenAt(text, i))
+
+proc cellEnd(layout: PangoLayout, text: string, width, cell: int): int =
+  ## x offset where the character `cell` of the laid out text ends.
+  var i = 0
+  for _ in 0 .. cell:
+    i += max(1, runeLenAt(text, i))
+  if i >= text.len:
+    return width
+  var rect: PangoRectangle
+  pango_layout_index_to_pos(layout, i.cint, addr rect)
+  rect.x div PANGO_SCALE
 
 proc drawLayout(this: StatusBar, layout: PangoLayout, height, x: int, color: Color) =
   ## Draws an already laid out text of the given height at x, vertically
@@ -157,7 +170,7 @@ proc renderStringRightAligned(
     if run.isSeparator:
       continue
     if not run.info.valid:
-      run.info = measure(this.setText(run.text, this.fontFor(run.font)), run.text)
+      run.info = measure(this.setText(run.text, this.fontFor(run.font)))
     stringWidth += run.info.width
 
   # Colored backgrounds are drawn as a block lined up with the glyphs used
@@ -188,47 +201,45 @@ proc renderStringRightAligned(
     xLoc = x - stringWidth
     last = xLoc
     current = xLoc
-    characters: seq[int]
+    ## The first run of the region being collected, and its x.
+    firstRun = 0
+    firstX = xLoc
   for i, run in this.parsed.runs:
     if run.isSeparator:
-      this.clickables.add (start: last, stop: current, characters: characters)
+      this.clickables.add Clickable(
+        start: last, stop: current, kind: ckStatus, first: firstRun, last: i,
+        textX: firstX
+      )
       last = current
-      reset characters
+      firstRun = i + 1
+      firstX = current
       continue
     if run.bg != -1:
       this.cr.fillRect(toColor(run.bg), xLoc, blockTop, run.info.width, blockHeight, true)
+    let layout = this.setText(run.text, this.fontFor(run.font))
     this.drawLayout(
-      this.setText(run.text, this.fontFor(run.font)), run.info.height, xLoc,
+      layout, run.info.height, xLoc,
       if run.fg == -1: defaultColor else: toColor(run.fg)
     )
-    for k in 0 ..< run.count:
-      let
-        cellStart = xLoc + run.info.characters[k]
-        cellStop =
-          if k + 1 < run.count: xLoc + run.info.characters[k + 1]
-          else: xLoc + run.info.width
-        pos = run.first + k
-      if pos >= statusPadding:
-        characters.add(cellStart - last)
-      if statusPadding > pos:
-        last = cellStop
+    if run.first < statusPadding:
+      # The region starts after the padding characters.
+      let padded = min(run.count, statusPadding - run.first)
+      last = xLoc + cellEnd(layout, run.text, run.info.width, padded - 1)
     xLoc += run.info.width
     current = xLoc
-  this.clickables.add (start: last, stop: current, characters: characters)
+  this.clickables.add Clickable(
+    start: last, stop: current, kind: ckStatus, first: firstRun,
+    last: this.parsed.runs.len, textX: firstX
+  )
 
   if overflow:
     cairo_restore(this.cr)
-    # Clip the click regions the same way: starts and stops stay in order, the
-    # character offsets (relative to the start) shrink with the cut part.
+    # Clip the click regions the same way: starts and stops stay in order (the
+    # character offsets are relative to the start, `regionAt` clips them).
     for i in firstRegion ..< this.clickables.len:
-      let
-        region = this.clickables[i]
-        start = max(region.start, minX)
-        cut = start - region.start
-      this.clickables[i] = (
-        start: start, stop: max(region.stop, start),
-        characters: region.characters.mapIt(max(0, it - cut))
-      )
+      let start = max(this.clickables[i].start, minX)
+      this.clickables[i].stop = max(this.clickables[i].stop, start)
+      this.clickables[i].start = start
     result = minX
 
 proc renderTags(this: StatusBar): int =
@@ -258,7 +269,7 @@ proc renderTags(this: StatusBar): int =
     if this.tagInfos.len < i:
       this.tagInfos.setLen i
     if not this.tagInfos[i - 1].valid:
-      this.tagInfos[i - 1] = measure(layout, text)
+      this.tagInfos[i - 1] = measure(layout)
     let info = this.tagInfos[i - 1]
 
     if not state.empty:
@@ -269,28 +280,31 @@ proc renderTags(this: StatusBar): int =
           this.cr.fillRect(bg, boxXLoc + 1, 1, 2, 2, true)
 
     this.drawLayout(layout, info.height, textXPos, fgColor)
-    this.clickables.add (
-      start: textXPos - pad,
-      stop: textXPos + info.width + pad,
-      characters: info.characters
+    this.clickables.add Clickable(
+      start: textXPos - pad, stop: textXPos + info.width + pad, kind: ckTag,
+      first: i - 1, textX: textXPos
     )
     textXPos += info.width + pad * 2
 
   return textXPos
 
-proc renderTray(this: StatusBar): int =
-  ## Draws the tray icons at the right edge. Returns the x position where the
-  ## tray starts (the right edge when there are no icons).
+proc renderTray(this: StatusBar, minX: int): int =
+  ## Draws the tray icons at the right edge, as many as fit right of `minX`.
+  ## Returns the x position where the tray starts (the right edge when there
+  ## are no icons).
   result = this.wanted.width - rightPadding
   this.trayRegions.setLen 0
   if this.wanted.trayVersion < 0 or this.tray == nil:
     return
   let
-    items = this.tray.visibleItems()
+    allItems = this.tray.visibleItems()
     padding = max(0, this.settings.trayIconPadding.int)
     spacing = max(0, this.settings.trayIconSpacing.int)
     size = max(1, this.wanted.height - 2 * padding)
     pixels = max(1, (size * this.wanted.scale120 + 60) div 120)
+    # n icons take n * size + (n - 1) * spacing.
+    fits = (this.wanted.width - rightPadding - minX + spacing) div (size + spacing)
+    items = allItems[0 ..< clamp(fits, 0, allItems.len)]
   if items.len == 0:
     return
   var x = this.wanted.width - rightPadding - (items.len * size + (items.len - 1) * spacing)
@@ -330,7 +344,7 @@ proc renderStatus(this: StatusBar, rightEdge, minX: int): int =
   if this.wanted.status.len > 0:
     if this.parsed.source != this.wanted.status:
       # Parsed once per status text, not on every redraw.
-      this.parsed = parseStatus(' '.repeat(statusPadding) & sanitize(this.wanted.status))
+      this.parsed = parseStatus(' '.repeat(statusPadding) & sanitize(this.wanted.status, keepBell = true))
       this.parsed.source = this.wanted.status
       this.fontErrorLogged = false
     result = this.renderStringRightAligned(toColor(this.settings.fgColor), rightEdge, minX)
@@ -339,7 +353,7 @@ proc titleInfoFor(this: StatusBar, layout: PangoLayout, title: string, width: in
   ## The measurement of the laid out title, kept while neither the title nor
   ## the width it is ellipsized to change.
   if not (this.titleInfo.valid and this.titleWidth == width and this.titleText == title):
-    this.titleInfo = measure(layout, title)
+    this.titleInfo = measure(layout)
     this.titleText = title
     this.titleWidth = width
   this.titleInfo
@@ -351,7 +365,7 @@ proc renderActiveWindowTitle(this: StatusBar, region, minRenderX, maxRenderX: in
   let available = maxRenderX - minRenderX
   if title.len <= 0 or available <= 0:
     # Dummy clickable region so indexes stay consistent
-    this.clickables[region] = (start: minRenderX, stop: minRenderX, characters: @[])
+    this.clickables[region] = Clickable(start: minRenderX, stop: minRenderX)
     return
 
   let
@@ -366,8 +380,9 @@ proc renderActiveWindowTitle(this: StatusBar, region, minRenderX, maxRenderX: in
       layout = this.setText(title, desc, available)
       info = this.titleInfoFor(layout, title, available)
     this.drawLayout(layout, info.height, minRenderX, textColor)
-    this.clickables[region] = (
-      start: minRenderX, stop: minRenderX + info.width, characters: info.characters
+    this.clickables[region] = Clickable(
+      start: minRenderX, stop: minRenderX + info.width, kind: ckTitle,
+      first: available, textX: minRenderX
     )
   of wtpCenter:
     let layout = this.setText(title, desc)
@@ -383,7 +398,9 @@ proc renderActiveWindowTitle(this: StatusBar, region, minRenderX, maxRenderX: in
       discard this.setText(title, desc, width)
     let info = this.titleInfoFor(layout, title, width)
     this.drawLayout(layout, info.height, pos, textColor)
-    this.clickables[region] = (start: pos, stop: pos + info.width, characters: info.characters)
+    this.clickables[region] = Clickable(
+      start: pos, stop: pos + info.width, kind: ckTitle, first: width, textX: pos
+    )
 
 proc draw*(this: StatusBar, data: pointer) =
   ## Draws the whole bar into the pixel buffer.
@@ -417,8 +434,8 @@ proc draw*(this: StatusBar, data: pointer) =
   # The title needs to know where the status starts, but the click regions are
   # ordered tags, title, status: its slot is reserved here and filled last.
   let titleRegion = this.clickables.len
-  this.clickables.add (start: 0, stop: 0, characters: @[])
-  let trayLeft = this.renderTray()
+  this.clickables.add Clickable()
+  let trayLeft = this.renderTray(tagLengthPixels)
   let statusLeft = this.renderStatus(trayLeft, tagLengthPixels)
   this.renderActiveWindowTitle(titleRegion, tagLengthPixels, statusLeft - boxWidth * 2)
 
@@ -427,11 +444,41 @@ proc draw*(this: StatusBar, data: pointer) =
   cairo_surface_flush(surface)
   cairo_surface_destroy(surface)
 
+proc characterOffsets(this: StatusBar, region: Clickable): seq[int] =
+  ## The x offsets of the characters of the region, relative to its start: the
+  ## text is laid out again, only a clicked region needs this.
+  case region.kind
+  of ckNone:
+    discard
+  of ckTag:
+    if region.first in 0 ..< this.tagLabels.len:
+      let text = this.tagLabels[region.first]
+      # From the start of the text, not of the region.
+      result = characterOffsets(this.setText(text, this.fonts.primary), text)
+  of ckTitle:
+    result = characterOffsets(
+      this.setText(this.titleText, this.fonts.primary, region.first), this.titleText
+    )
+  of ckStatus:
+    var x = region.textX
+    for r in region.first ..< min(region.last, this.parsed.runs.len):
+      let run = this.parsed.runs[r]
+      if run.isSeparator:
+        continue
+      let offsets = characterOffsets(
+        this.setText(run.text, this.fontFor(run.font)), run.text
+      )
+      for k, offset in offsets:
+        if run.first + k >= statusPadding:
+          result.add max(0, x + offset - region.start)
+      x += run.info.width
+
 proc regionAt*(this: StatusBar, x, y: int): ClickedRegion =
   ## Finds the clickable region at the position (surface coordinates), as of the last draw.
   for i, segment in this.clickables:
     if segment.start <= x and segment.stop > x:
-      for c, character in segment.characters:
+      let characters = this.characterOffsets(segment)
+      for c, character in characters:
         if x < segment.start + character:
           return ClickedRegion(
             regionID: i,
@@ -443,7 +490,7 @@ proc regionAt*(this: StatusBar, x, y: int): ClickedRegion =
       return ClickedRegion(
         regionID: i,
         width: segment.stop - segment.start,
-        index: segment.characters.high,
+        index: characters.high,
         regionCord: (x: segment.start, y: 0),
         clickCord: (x: x, y: y)
       )

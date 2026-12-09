@@ -2,15 +2,24 @@ import
   std/[unicode, strutils],
   types
 
-proc sanitize*(s: string): string =
-  ## Replaces invalid UTF-8 and line breaks, which pango does not like.
-  if validateUtf8(s) == -1 and s.find({'\n', '\r', '\t'}) < 0:
+const
+  ## Control characters pango does not take (NUL blanks the whole text): they
+  ## become spaces. ESC starts the escape sequences and the unit separator
+  ## splits the status into clickable regions, both are read by `parseStatus`.
+  badControls = {'\0' .. '\x1F'} - {'\x1B', '\x1F'}
+
+proc sanitize*(s: string, keepBell = false): string =
+  ## Replaces invalid UTF-8, line breaks and other control characters, which
+  ## pango does not like. `keepBell`: BEL stays, it ends the OSC escape
+  ## sequences `parseStatus` drops.
+  let bad = if keepBell: badControls - {'\a'} else: badControls
+  if validateUtf8(s) == -1 and s.find(bad) < 0:
     return s
   result = newStringOfCap(s.len)
   var i = 0
   while i < s.len:
     let c = s[i]
-    if c in {'\n', '\r', '\t'}:
+    if c in bad:
       result.add ' '
       inc i
     elif c.ord < 0x80:
@@ -140,8 +149,8 @@ proc parseSgr(str: string, first, last: int, sgr: var array[maxParams, int]): in
 
 proc parseStatus*(str: string): ParsedStatus =
   ## Splits the status into runs of the same colors and font. Supports ANSI CSI
-  ## SGR colors and font selection (`ESC [ ... m`; other escape sequences are
-  ## dropped), and the unit separator which splits the status into clickable
+  ## SGR colors and font selection (`ESC [ ... m`; other escape sequences,
+  ## including OSC strings, are dropped), and the unit separator which splits the status into clickable
   ## regions.
   var
     color = -1
@@ -207,6 +216,23 @@ proc parseStatus*(str: string): ParsedStatus =
                 bgColor = (r shl 16) or (g shl 8) or b
             k += 4
           inc k
+      elif i < str.len and str[i] == ']':
+        # OSC: the payload is dropped, up to BEL or ST (ESC \).
+        inc i
+        while i < str.len:
+          if str[i] == '\a':
+            inc i
+            break
+          if str[i] == escape and i + 1 < str.len and str[i + 1] == '\\':
+            i += 2
+            break
+          inc i
+      elif i < str.len and str[i] in {'\x20' .. '\x2F'}:
+        # Two-byte (or longer) escape like ESC ( B: intermediates, then a final byte.
+        while i < str.len and str[i] in {'\x20' .. '\x2F'}:
+          inc i
+        if i < str.len and str[i] in {'\x30' .. '\x7E'}:
+          inc i
       # Else a lone ESC: dropped, the next character is read as usual.
       continue
 
@@ -217,14 +243,16 @@ proc parseStatus*(str: string): ParsedStatus =
     else:
       var rune: Rune
       fastRuneAt(str, i, rune, true)
+      # A BEL here is not the end of an OSC string (`sanitize` keeps it).
+      let piece = if str[start] == '\a': " " else: str[start ..< i]
       if result.runs.len > 0 and not result.runs[^1].isSeparator and
           result.runs[^1].fg == color and result.runs[^1].bg == bgColor and
           result.runs[^1].font == selectedFont:
-        result.runs[^1].text.add str[start ..< i]
+        result.runs[^1].text.add piece
         inc result.runs[^1].count
       else:
         result.runs.add Run(
-          text: str[start ..< i], fg: color, bg: bgColor, font: selectedFont,
+          text: piece, fg: color, bg: bgColor, font: selectedFont,
           first: cell, count: 1
         )
     inc cell

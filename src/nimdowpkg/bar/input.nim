@@ -156,12 +156,13 @@ proc scrollSteps(p: BarPointer) =
       p.wheelAcc -= wheelNotch
       queueClick(p, buttonScrollDown)
   else:
-    p.axisAcc += p.frameAxis
-    if p.axisAcc <= -scrollThreshold:
-      p.axisAcc = 0
+    # A huge value must not queue thousands of clicks.
+    p.axisAcc = clamp(p.axisAcc + p.frameAxis, -8 * scrollThreshold, 8 * scrollThreshold)
+    while p.axisAcc <= -scrollThreshold:
+      p.axisAcc += scrollThreshold
       queueClick(p, buttonScrollUp)
-    elif p.axisAcc >= scrollThreshold:
-      p.axisAcc = 0
+    while p.axisAcc >= scrollThreshold:
+      p.axisAcc -= scrollThreshold
       queueClick(p, buttonScrollDown)
   p.frameAxis = 0
   p.frameWheel = 0

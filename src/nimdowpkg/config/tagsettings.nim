@@ -4,6 +4,7 @@ import
   strutils
 
 import
+  tomlutil,
   ../wm/tags,
   ../sys/logger
 
@@ -20,28 +21,15 @@ type TagOverrides = object
   numMasterWindows, defaultMasterWidthPercentage: Option[int]
 
 proc parseOverrides(settingsTable: TomlTableRef): TagOverrides =
-  if settingsTable.hasKey("displayString"):
-    let displayString = settingsTable["displayString"]
-    if displayString.kind != TomlValueKind.String:
-      raise newException(ValueError, "Invalid displayString for tag")
-    result.displayString = some(displayString.stringVal)
+  ## Raises a ValueError for a bad value.
+  result.displayString = settingsTable.requireStr("displayString")
+  result.numMasterWindows = settingsTable.requireInt("numMasterWindows", 1)
 
-  if settingsTable.hasKey("numMasterWindows"):
-    let numMasterWindows = settingsTable["numMasterWindows"]
-    if numMasterWindows.kind != TomlValueKind.Int:
-      raise newException(ValueError, "Invalid numMasterWindows for tag")
-    if numMasterWindows.intVal < 1:
-      raise newException(ValueError, "numMasterWindows must be at least 1")
-    result.numMasterWindows = some(numMasterWindows.intVal.int)
-
-  if settingsTable.hasKey("defaultMasterWidthPercentage"):
-    let masterWidthSetting = settingsTable["defaultMasterWidthPercentage"]
-    if masterWidthSetting.kind != TomlValueKind.Int:
-      raise newException(ValueError, "invalid defaultMasterWidthPercentage for tag")
-    let percentage = masterWidthSetting.intVal.int.clamp(10, 90)
-    if percentage != masterWidthSetting.intVal:
+  let percentage = settingsTable.requireInt("defaultMasterWidthPercentage")
+  if percentage.isSome:
+    result.defaultMasterWidthPercentage = some(percentage.get.clamp(10, 90))
+    if result.defaultMasterWidthPercentage != percentage:
       log "Invalid defaultMasterWidthPercentage, clamped to 10-90%", lvlWarn
-    result.defaultMasterWidthPercentage = some(percentage)
 
 proc applyTo(overrides: TagOverrides, setting: TagSetting) =
   if overrides.displayString.isSome:

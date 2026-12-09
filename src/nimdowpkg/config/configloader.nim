@@ -9,6 +9,7 @@ import
 import
   apprules,
   tagsettings,
+  tomlutil,
   ../wm/area,
   keys,
   ../sys/spawn,
@@ -16,6 +17,7 @@ import
   ../wm/commands
 
 export options
+export tomlutil.parseHex
 
 const embeddedDefaultConfig = staticRead("../../../config.default.toml")
   ## Last-resort copy of config.default.toml, used when no config file can be read.
@@ -234,57 +236,8 @@ proc newConfig*(): Config =
     lockCommand: "swaylock -f -c 282828"
   )
 
-# Typed accessors for config values: a missing key yields none, a value of the
-# wrong type is logged and also yields none, so the caller keeps its default.
-
-proc getInt(table: TomlTableRef, name: string, min = int.low, max = int.high): Option[int] =
-  ## A value below `min` is rejected; one above `max` is clamped to it.
-  if not table.hasKey(name):
-    return
-  let value = table[name]
-  if value.kind != TomlValueKind.Int:
-    log name & " is not an integer value!", lvlWarn
-  elif value.intVal < min:
-    log name & " must be at least " & $min & "!", lvlWarn
-  elif value.intVal > max:
-    log name & " must be at most " & $max & "; using " & $max, lvlWarn
-    result = some(max)
-  else:
-    result = some(value.intVal.int)
-
-proc getBool(table: TomlTableRef, name: string): Option[bool] =
-  if not table.hasKey(name):
-    return
-  let value = table[name]
-  if value.kind != TomlValueKind.Bool:
-    log name & " is not true/false!", lvlWarn
-  else:
-    result = some(value.boolVal)
-
-proc getStr(table: TomlTableRef, name: string): Option[string] =
-  if not table.hasKey(name):
-    return
-  let value = table[name]
-  if value.kind != TomlValueKind.String:
-    log name & " is not a string!", lvlWarn
-  else:
-    result = some(value.stringVal)
-
-proc getFloat(table: TomlTableRef, name: string, min, max: float): Option[float] =
-  if not table.hasKey(name):
-    return
-  let value = table[name]
-  var number: float
-  case value.kind
-  of TomlValueKind.Int: number = value.intVal.float
-  of TomlValueKind.Float: number = value.floatVal
-  else:
-    log name & " is not a number!", lvlWarn
-    return
-  if number < min or number > max:
-    log name & " must be between " & $min & " and " & $max & "!", lvlWarn
-  else:
-    result = some(number)
+# Typed accessors for config values (tomlutil): a missing key yields none, a value of
+# the wrong type is logged and also yields none, so the caller keeps its default.
 
 proc getEnum[T: enum](table: TomlTableRef, name: string): Option[T] =
   ## A string value naming one of the enum's values (case-insensitive).
@@ -295,29 +248,6 @@ proc getEnum[T: enum](table: TomlTableRef, name: string): Option[T] =
     if $value == text.get.toLowerAscii:
       return some(value)
   log name & " has an invalid value: \"" & text.get & "\"", lvlWarn
-
-proc parseHex*(text: string): Option[int] =
-  ## Parses "rrggbb", "#rrggbb" or "0xrrggbb": exactly six hex digits.
-  var digits = text.strip()
-  if digits.startsWith('#'):
-    digits = digits[1 .. ^1]
-  elif digits.startsWith("0x") or digits.startsWith("0X"):
-    digits = digits[2 .. ^1]
-  if digits.len != 6:
-    return
-  for c in digits:
-    if c notin HexDigits:
-      return
-  result = some(fromHex[int](digits))
-
-proc getHex(table: TomlTableRef, name: string): Option[int] =
-  ## A non-string value is already reported by `getStr`.
-  let text = table.getStr(name)
-  if text.isNone:
-    return
-  result = parseHex(text.get)
-  if result.isNone:
-    log name & " is not a valid hex color: \"" & text.get & "\"", lvlWarn
 
 template setIfSome(target: untyped, value: untyped) =
   let opt = value
@@ -582,12 +512,9 @@ proc populateLayoutSettings*(
   layoutSettings: var LayoutSettings,
   settingsTable: TomlTableRef
 ) =
-  for (key, field, min) in [("gapSize", addr layoutSettings.gapSize, 0),
-                            ("outerGap", addr layoutSettings.outerGap, 0),
-                            ("resizeStep", addr layoutSettings.resizeStep, 1)]:
-    let value = settingsTable.getInt(key, min, maxPixels)
-    if value.isSome:
-      field[] = value.get.uint
+  layoutSettings.gapSize.setNum(settingsTable, "gapSize", 0, maxPixels)
+  layoutSettings.outerGap.setNum(settingsTable, "outerGap", 0, maxPixels)
+  layoutSettings.resizeStep.setNum(settingsTable, "resizeStep", 1, maxPixels)
 
 proc populateBarSettings*(this: Config, barSettings: var BarSettings, settingsTable: TomlTableRef) =
   let wtp = settingsTable.getStr("windowTitlePosition")
@@ -617,14 +544,11 @@ proc populateBarSettings*(this: Config, barSettings: var BarSettings, settingsTa
     barSettings.transparency = min(transparency.get, 255).uint8
   setIfSome barSettings.showIndicator, settingsTable.getBool("barShowIndicator")
 
-  for (key, field, max) in [("trayIconPadding", addr barSettings.trayIconPadding, maxPixels),
-                            ("trayIconSpacing", addr barSettings.trayIconSpacing, maxPixels),
-                            ("menuWidthMin", addr barSettings.menuWidthMin, maxPixels),
-                            ("barTagPadding", addr barSettings.tagPadding, maxPixels),
-                            ("barHeight", addr barSettings.height, maxBarHeight)]:
-    let value = settingsTable.getInt(key, 0, max)
-    if value.isSome:
-      field[] = value.get.uint
+  barSettings.trayIconPadding.setNum(settingsTable, "trayIconPadding", 0, maxPixels)
+  barSettings.trayIconSpacing.setNum(settingsTable, "trayIconSpacing", 0, maxPixels)
+  barSettings.menuWidthMin.setNum(settingsTable, "menuWidthMin", 0, maxPixels)
+  barSettings.tagPadding.setNum(settingsTable, "barTagPadding", 0, maxPixels)
+  barSettings.height.setNum(settingsTable, "barHeight", 0, maxBarHeight)
 
   if settingsTable.hasKey("barFonts"):
     let barFonts = settingsTable["barFonts"]
@@ -656,14 +580,10 @@ proc populateGeneralSettings*(this: Config, configTable: TomlTable) =
     this.populateLayoutSettings(this.defaultMonitorSettings.layoutSettings, settingsTable)
 
   # Window settings
-  setIfSome this.windowSettings.borderWidth,
-    settingsTable.getInt("borderWidth", 0, maxPixels).map(proc(v: int): uint = v.uint)
-  for (key, field) in [("floatingWidth", addr this.windowSettings.floatingWidth),
-                       ("floatingHeight", addr this.windowSettings.floatingHeight)]:
-    let percent = settingsTable.getInt(key, 10)
-    if percent.isSome:
-      field[] = min(percent.get, 100)
-  setIfSome this.windowSettings.floatingStep, settingsTable.getInt("floatingStep", 1, maxPixels)
+  this.windowSettings.borderWidth.setNum(settingsTable, "borderWidth", 0, maxPixels)
+  this.windowSettings.floatingWidth.setNum(settingsTable, "floatingWidth", 10, 100)
+  this.windowSettings.floatingHeight.setNum(settingsTable, "floatingHeight", 10, 100)
+  this.windowSettings.floatingStep.setNum(settingsTable, "floatingStep", 1, maxPixels)
   for (key, field) in [("borderColorUnfocused", addr this.windowSettings.borderColorUnfocused),
                        ("borderColorFocused", addr this.windowSettings.borderColorFocused)]:
     let color = settingsTable.getHex(key)

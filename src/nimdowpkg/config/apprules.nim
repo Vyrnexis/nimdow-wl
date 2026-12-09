@@ -1,8 +1,9 @@
 import
+  options,
   parsetoml,
   strutils
 
-import ../wm/tags, ../sys/logger
+import tomlutil, ../wm/tags, ../sys/logger
 
 const tableName = "appRule"
 const globChar = '*'
@@ -43,20 +44,11 @@ proc newAppRule*(): AppRule =
 
 proc getStringProperty(appRuleTable: TomlTableRef, property: string): string =
   ## Returns the string property if it exists.
-  if appRuleTable.hasKey(property):
-    let prop = appRuleTable[property]
-    if prop.kind != TomlValueKind.String:
-      raise newException(Exception, property & " must be a string!")
-    return prop.stringVal
+  appRuleTable.requireStr(property).get("")
 
 proc getIntProperty(appRuleTable: TomlTableRef, property: string, default: int = 0): int =
   ## Returns the integer property if it exists.
-  if appRuleTable.hasKey(property):
-    let prop = appRuleTable[property]
-    if prop.kind != TomlValueKind.Int:
-      raise newException(Exception, property & " must be an integer!")
-    return prop.intVal.int
-  return default
+  appRuleTable.requireInt(property).get(default)
 
 proc getMonitorID(appRuleTable: TomlTableRef): int =
   const propertyName = "monitor"

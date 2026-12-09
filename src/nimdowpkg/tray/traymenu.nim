@@ -94,6 +94,12 @@ type
     ## Not empty: this is a tooltip showing these lines (no rows, no input).
     tip: seq[string]
 
+  ## What the popups' look depends on besides their content (bar settings
+  ## and fonts); a change restyles the open popups.
+  StyleKey = object
+    fg, bg, sel, border, widthMin, height: int
+    fonts: FontSet
+
   MenuInputKind = enum
     miHover, miClick, miKey
 
@@ -121,6 +127,14 @@ type
     pendPopup: MenuPopup
     pendEntry: int
     pendDue: int64
+    ## Submenu opened (AboutToShow/"opened" sent) whose children have not
+    ## arrived yet: entry `waitEntry` of `waitPopup` (nil: none). Its popup
+    ## opens in `refreshPopups` once the layout has them.
+    waitPopup: MenuPopup
+    waitEntry: int
+    waitSelectFirst: bool
+    ## Style the popups were laid out with.
+    style: StyleKey
     ## Key repeat (wl_keyboard.repeat_info) of the held Up/Down key.
     repeatRate, repeatDelay: int
     heldKey, heldSym: uint32
@@ -498,11 +512,21 @@ proc destroyPopup(m: MenuManager, popup: MenuPopup) =
     m.popups.delete index
   GC_unref popup
 
+proc cancelWait(m: MenuManager, tray: Tray) =
+  ## Gives up the submenu waiting for its children ("closed" for it).
+  if m.waitPopup == nil:
+    return
+  m.waitPopup = nil
+  if tray != nil:
+    tray.menuSubmenuClosed(m.waitEntry)
+
 proc closeFrom(m: MenuManager, tray: Tray, first: int) =
   ## Destroys the popups from index `first` on (the deepest first), telling
   ## the tray about the closed submenus.
   while m.popups.len > first and m.popups.len > 0:
     let popup = m.popups[^1]
+    if popup == m.waitPopup:
+      m.cancelWait(tray)
     if popup.level > 0 and tray != nil:
       tray.menuSubmenuClosed(popup.parentId)
     m.destroyPopup(popup)
@@ -521,10 +545,18 @@ proc openSubmenu(m: MenuManager, tray: Tray, popup: MenuPopup, row: int,
         m.popups[index + 1].selected = m.popups[index + 1].firstSelectable()
       return
     m.closeFrom(tray, index + 1)
+  if m.waitPopup != nil and (m.waitPopup != popup or m.waitEntry != entry.id):
+    m.cancelWait(tray)
   let kids = entry.visibleChildren()
-  if kids.len == 0:
-    return
   popup.selected = row
+  if kids.len == 0:
+    # Filled lazily (AboutToShow): wait for the layout with its children.
+    m.waitPopup = popup
+    m.waitEntry = entry.id
+    m.waitSelectFirst = selectFirst
+    tray.menuSubmenuOpened(entry.id)
+    return
+  m.waitPopup = nil
   let child = m.newPopup(popup.level + 1, entry.id, kids)
   if selectFirst:
     child.selected = child.firstSelectable()
@@ -569,6 +601,8 @@ proc runPending(m: MenuManager, tray: Tray) =
   m.clearPending()
   if index < 0:
     return
+  if m.waitPopup == popup and m.waitEntry != id:
+    m.cancelWait(tray)
   for r, row in popup.rows:
     if row.entry.id != id:
       continue
@@ -800,13 +834,20 @@ proc keyboardShell*(m: MenuManager): RiverShellSurfaceV1 =
 
 proc refreshPopups(m: MenuManager, tray: Tray) =
   ## The session's tree changed: update the popups (closing those whose
-  ## submenu is gone).
+  ## submenu is gone) and open a submenu whose children arrived.
   var i = 0
   while i < m.popups.len:
-    let
-      popup = m.popups[i]
-      node = tray.menu.root.find(popup.parentId)
-      kids = node.visibleChildren()
+    let popup = m.popups[i]
+    var node: MenuEntry
+    if i == 0:
+      node = tray.menu.root
+    else:
+      # The entry of the parent popup (as just refreshed) that opened it.
+      for entry in m.popups[i - 1].entries:
+        if entry.id == popup.parentId:
+          node = entry
+          break
+    let kids = node.visibleChildren()
     if node == nil or kids.len == 0 or (i > 0 and not node.submenu):
       if i == 0:
         tray.closeMenu()
@@ -824,6 +865,18 @@ proc refreshPopups(m: MenuManager, tray: Tray) =
         popup.selected = r
     popup.place(if i == 0: nil else: m.popups[i - 1])
     inc i
+  if m.waitPopup != nil:
+    let
+      popup = m.waitPopup
+      index = m.popups.find(popup)
+      sel = popup.selected
+    if index == m.popups.high and sel >= 0 and sel < popup.rows.len and
+        popup.rows[sel].entry.id == m.waitEntry and popup.rows[sel].entry.submenu:
+      # Still selected: open it once it has children (else keep waiting).
+      if popup.rows[sel].entry.visibleChildren().len > 0:
+        m.openSubmenu(tray, popup, sel, m.waitSelectFirst)
+    else:
+      m.cancelWait(tray)
 
 proc beginManage*(m: MenuManager) =
   ## First call of a manage sequence: the due timers are being handled.
@@ -842,6 +895,30 @@ proc hideTooltip(m: MenuManager) =
     m.tip = nil
   m.tipUid = -1
 
+proc showTooltip(m: MenuManager, bar: StatusBar, uid: int, lines: seq[string],
+    area: tuple[x, y, w, h: int]) =
+  ## Shows `lines` under the tray icon `uid` of `bar`.
+  var region: TrayRegion
+  var found = false
+  for r in bar.trayLayout():
+    if r.uid == uid:
+      region = r
+      found = true
+  if not found:
+    return
+  m.setBar(bar)
+  let tip = m.newPopup(0, 0, @[], lines)
+  var
+    x = region.x + region.width div 2 - tip.width div 2
+    y = bar.origin.y + bar.height
+  if area.w > 0 and area.h > 0:
+    x = max(area.x, min(x, area.x + area.w - tip.width))
+    y = max(area.y, min(y, area.y + area.h - tip.height))
+  tip.x = x
+  tip.y = y
+  m.tip = tip
+  m.tipUid = uid
+
 proc manageTooltip*(m: MenuManager, tray: Tray, bar: StatusBar,
     area: tuple[x, y, w, h: int]) =
   ## Shows the tooltip of the hovered tray icon once its delay passed, hides
@@ -858,6 +935,13 @@ proc manageTooltip*(m: MenuManager, tray: Tray, bar: StatusBar,
     m.hoverDue = 0
   if m.tip != nil and want != m.tipUid:
     m.hideTooltip()
+  if m.tip != nil:
+    # The item's tooltip changed while shown: show the new text.
+    let lines = item.tooltipLines()
+    if lines != m.tip.tip:
+      m.hideTooltip()
+      if lines.len > 0:
+        m.showTooltip(bar, want, lines, area)
   if m.hoverDue <= 0 or nowMs() < m.hoverDue:
     return
   # Due: consumed whether or not a tooltip can be shown (no timer spinning).
@@ -867,26 +951,7 @@ proc manageTooltip*(m: MenuManager, tray: Tray, bar: StatusBar,
   let lines = item.tooltipLines()
   if lines.len == 0:
     return
-  var region: TrayRegion
-  var found = false
-  for r in bar.trayLayout():
-    if r.uid == want:
-      region = r
-      found = true
-  if not found:
-    return
-  m.setBar(bar)
-  let tip = m.newPopup(0, 0, @[], lines)
-  var
-    x = region.x + region.width div 2 - tip.width div 2
-    y = bar.origin.y + bar.height
-  if area.w > 0 and area.h > 0:
-    x = max(area.x, min(x, area.x + area.w - tip.width))
-    y = max(area.y, min(y, area.y + area.h - tip.height))
-  tip.x = x
-  tip.y = y
-  m.tip = tip
-  m.tipUid = want
+  m.showTooltip(bar, want, lines, area)
 
 proc timeoutMs*(m: MenuManager): int =
   ## How long the event loop may sleep for the hover, tooltip and key repeat
@@ -942,6 +1007,16 @@ proc manage*(m: MenuManager, tray: Tray, bar: StatusBar,
   m.anchorX = session.anchorX
   m.anchorY = session.anchorY
   m.anchorBottom = bar.origin.y + bar.height
+  let settings = bar.barSettings
+  let style = StyleKey(fg: settings.fgColor, bg: settings.bgColor,
+    sel: settings.selectionColor, border: settings.menuBorderColor,
+    widthMin: settings.menuWidthMin.int, height: bar.height, fonts: m.fonts)
+  if style != m.style:
+    # Colors or fonts changed (config reload): lay out and redraw the popups.
+    m.style = style
+    for i, popup in m.popups:
+      popup.computeLayout()
+      popup.place(if i == 0: nil else: m.popups[i - 1])
 
   if m.popups.len > 0:
     m.repeatKeys()

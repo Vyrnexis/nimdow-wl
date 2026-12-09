@@ -15,7 +15,7 @@ const
   MenuInterface* = "com.canonical.dbusmenu"
   ## Deepest submenu nesting that is parsed.
   MaxDepth = 8
-  ## Most entries kept per menu.
+  ## Most entries kept per menu (all levels together).
   MaxEntries = 500
   ## The only properties the popup uses; GetLayout is asked for just these.
   LayoutProperties = ["type", "label", "enabled", "visible", "toggle-type", "toggle-state",
@@ -25,8 +25,9 @@ proc readBool(m: SdBusMessage, default: bool): bool =
   var b: cint
   if sd_bus_message_read(m, "b", addr b) >= 0: b != 0 else: default
 
-proc readEntry(m: SdBusMessage, depth: int): MenuEntry =
+proc readEntry(m: SdBusMessage, depth: int, count: var int): MenuEntry =
   ## Reads one `(ia{sv}av)`. Returns nil when the message is malformed.
+  ## `count`: entries kept so far in the whole menu (at most MaxEntries).
   if sd_bus_message_enter_container(m, 'r', "ia{sv}av") <= 0:
     return nil
   result = MenuEntry(enabled: true, visible: true)
@@ -104,10 +105,14 @@ proc readEntry(m: SdBusMessage, depth: int): MenuEntry =
     discard sd_bus_message_exit_container(m)
   if sd_bus_message_enter_container(m, 'a', "v") > 0:
     while sd_bus_message_enter_container(m, 'v', "(ia{sv}av)") > 0:
-      if depth < MaxDepth:
-        let child = readEntry(m, depth + 1)
-        if child != nil and result.children.len < MaxEntries:
+      if depth < MaxDepth and count < MaxEntries:
+        # Counted before its children: the first MaxEntries in tree order.
+        inc count
+        let child = readEntry(m, depth + 1, count)
+        if child != nil:
           result.children.add child
+        else:
+          dec count
       else:
         discard sd_bus_message_skip(m, "(ia{sv}av)")
       discard sd_bus_message_exit_container(m)
@@ -120,7 +125,8 @@ proc readLayout*(m: SdBusMessage): tuple[ok: bool, root: MenuEntry] =
   var revision: uint32
   if sd_bus_message_read(m, "u", addr revision) < 0:
     return
-  let root = readEntry(m, 0)
+  var count = 0
+  let root = readEntry(m, 0, count)
   if root == nil:
     return
   (true, root)

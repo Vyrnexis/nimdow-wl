@@ -51,10 +51,22 @@ const
   FetchRetries = 2
   RetryMs = 500
   MaxItems = 64
+  ## How long a missing item icon is remembered before it is looked up again
+  ## (like the icon lookup's miss cache in icons.nim).
+  IconMissMs = 30_000
 
 type
   ItemStatus* = enum
     isPassive, isActive, isNeedsAttention
+
+  ## One rendered icon of an item (normal or attention).
+  IconSlot = object
+    surface: CairoSurface
+    ## Pixel size it was rendered at (0: empty).
+    px: int
+    desc: string
+    ## `surface` is nil: when to look again.
+    retryAt: int64
 
   TrayItem* = ref object
     uid*: int
@@ -75,15 +87,13 @@ type
     refetchAt: int64
     ## When the first signal of the pending refetch arrived.
     pendingSince: int64
-    ## A GetAll is under way / failed attempts of the first fetch.
+    ## A GetAll is under way / failed attempts of the first fetch. A refetch
+    ## that becomes due meanwhile stays pending (`refetchAt`) and is sent
+    ## from the reply.
     fetching: bool
     attempts: int
-    # Rendered icon cache.
-    cache: CairoSurface
-    ## `px * 2 + attention` of the cached icon (0: none).
-    cacheKey: int
-    cacheReal: bool
-    cacheDesc: string
+    ## Rendered icon cache: [normal, attention].
+    icons: array[2, IconSlot]
 
   RequestKind = enum
     rkItemProps, rkWatcherItems, rkHostName, rkWatcherName, rkRegisterHost, rkAction,
@@ -114,7 +124,10 @@ type
     service, owner, path: string
     slots: seq[SdBusSlot]
     refetchAt: int64
-    ## Submenus an "opened" event was sent for.
+    ## A GetLayout is under way; `layoutDirty`: the menu changed meanwhile,
+    ## fetch it again when the reply came.
+    layoutInFlight, layoutDirty: bool
+    ## Menu ids an "opened" event was sent for (0: the root menu).
     openIds: seq[int]
 
   Tray* = ref object
@@ -127,6 +140,11 @@ type
     onClose*: proc(fd: int) {.closure.}
     uniqueName: string
     hostName: string
+    ## Unique bus name of the other watcher we follow (empty: unknown/none);
+    ## only its StatusNotifierItem(Un)Registered signals count.
+    watcherOwner: string
+    ## The configured icon theme last applied.
+    iconTheme: string
     nextUid, nextRequest, nextMenuGen: int
     requests: Table[int, Request]
     ## The open context menu (nil: none).
@@ -226,7 +244,8 @@ proc timeoutMs*(t: Tray): int =
     let now = ts.tv_sec.uint64 * 1_000_000'u64 + ts.tv_nsec.uint64 div 1000
     result = if usec <= now: 0 else: ((usec - now) div 1000 + 1).int
   for item in t.items:
-    if item.refetchAt > 0:
+    # A refetch due while a GetAll is under way waits for its reply.
+    if item.refetchAt > 0 and not item.fetching:
       let wait = max(0'i64, item.refetchAt - nowMs()).int
       if result < 0 or wait < result:
         result = wait
@@ -253,10 +272,10 @@ proc findBySpec(t: Tray, service, path: string): TrayItem =
       return item
 
 proc freeCache(item: TrayItem) =
-  if item.cache != nil:
-    cairo_surface_destroy(item.cache)
-    item.cache = nil
-  item.cacheKey = 0
+  for slot in item.icons.mitems:
+    if slot.surface != nil:
+      cairo_surface_destroy(slot.surface)
+    slot = IconSlot()
 
 # ---------------------------------------------------------------------------
 # Own watcher: signals and properties
@@ -295,12 +314,20 @@ proc removeItem(t: Tray, item: TrayItem) =
 proc onReply(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint {.cdecl.}
 
 proc fetchMenuLayout(t: Tray) =
+  ## One GetLayout at a time: while one is under way, another is sent once
+  ## its reply came.
   let menu = t.menu
   if menu == nil or t.bus == nil:
+    return
+  if menu.layoutInFlight:
+    menu.layoutDirty = true
     return
   let req = t.newRequest(Request(kind: rkMenuLayout, gen: menu.gen))
   if not callGetLayout(t.bus, menu.service, menu.path, onReply, req):
     t.requests.del cast[int](req)
+    return
+  menu.layoutInFlight = true
+  menu.layoutDirty = false
 
 proc fetchItem(t: Tray, item: TrayItem, ifaceIndex: int): bool {.discardable.} =
   ## False when the call could not be sent.
@@ -571,6 +598,10 @@ proc onReply(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint {.cd
           item.freeCache()
         if somethingChanged:
           t.changed()
+        if item.refetchAt > 0 and item.refetchAt <= nowMs():
+          # A refetch became due while this GetAll was under way.
+          item.refetchAt = 0
+          t.fetchItem(item, 0)
       elif req.ifaceIndex + 1 < ItemInterfaces.len and item.iface.len == 0:
         # Some items only implement the org.freedesktop name.
         t.fetchItem(item, req.ifaceIndex + 1)
@@ -586,6 +617,11 @@ proc onReply(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint {.cd
             t.removeItem(item)
     of rkWatcherItems:
       if not failed:
+        # NameOwnerChanged is authoritative; the reply only fills in the
+        # owner when it is not known yet.
+        let sender = toStr(sd_bus_message_get_sender(m))
+        if t.watcherOwner.len == 0 and sender.len > 0 and sender != t.uniqueName:
+          t.watcherOwner = sender
         t.parseWatcherItems(m)
     of rkHostName:
       var code: uint32
@@ -619,6 +655,7 @@ proc onReply(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint {.cd
       let menu = t.menu
       if menu == nil or menu.gen != req.gen:
         return 0
+      menu.layoutInFlight = false
       var layout: tuple[ok: bool, root: MenuEntry]
       if not failed:
         layout = readLayout(m)
@@ -632,6 +669,8 @@ proc onReply(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint {.cd
         menu.loaded = true
         inc menu.version
         t.changed()
+      if t.menu == menu and menu.layoutDirty:
+        t.fetchMenuLayout()
   return 0
 
 # ---------------------------------------------------------------------------
@@ -666,7 +705,10 @@ proc onItemSignal(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint
 proc onWatcherSignal(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint {.cdecl.} =
   ## Signals of another watcher (ours are ignored).
   let t = gTray
-  if t == nil or t.ownsWatcher or toStr(sd_bus_message_get_sender(m)) == t.uniqueName:
+  if t == nil or t.ownsWatcher or t.watcherOwner.len == 0:
+    return 0
+  let sender = toStr(sd_bus_message_get_sender(m))
+  if sender == t.uniqueName or sender != t.watcherOwner:
     return 0
   cguard 0:
     let member = toStr(sd_bus_message_get_member(m))
@@ -703,6 +745,8 @@ proc onNameOwnerChanged(m: SdBusMessage, userdata: pointer,
         if item.service == n:
           item.owner = w
           item.scheduleRefetch()
+    if n == WatcherName:
+      t.watcherOwner = if w == t.uniqueName: "" else: w
     if n == WatcherName and o.len > 0:
       # The previous owner is gone (maybe replaced directly by another one).
       t.followingWatcher = false
@@ -811,13 +855,10 @@ proc process*(t: Tray) =
     return
   let now = nowMs()
   for item in t.items:
-    if item.refetchAt > 0 and item.refetchAt <= now:
-      if item.fetching:
-        # One GetAll at a time; look again shortly.
-        item.refetchAt = now + DebounceMs
-      else:
-        item.refetchAt = 0
-        t.fetchItem(item, 0)
+    # One GetAll at a time: a refetch due meanwhile is sent from the reply.
+    if item.refetchAt > 0 and item.refetchAt <= now and not item.fetching:
+      item.refetchAt = 0
+      t.fetchItem(item, 0)
   if t.menu != nil and t.menu.refetchAt > 0 and t.menu.refetchAt <= now:
     t.menu.refetchAt = 0
     t.fetchMenuLayout()
@@ -841,6 +882,7 @@ proc newTray*(iconTheme: string, onChange: proc() {.closure.}): Tray =
   result = Tray(bus: bus, onChange: onChange, requests: initTable[int, Request]())
   gTray = result
   setIconTheme(iconTheme)
+  result.iconTheme = iconTheme
   var unique: cstring
   discard sd_bus_get_unique_name(bus, addr unique)
   result.uniqueName = toStr(unique)
@@ -864,19 +906,27 @@ proc visibleItems*(t: Tray): seq[TrayItem] =
     if item.loaded and item.status != isPassive:
       result.add item
 
+proc showsAttention(item: TrayItem): bool =
+  item.status == isNeedsAttention and
+    (item.attentionIconName.len > 0 or item.attentionPixmaps.len > 0)
+
 proc iconDesc*(item: TrayItem): string =
   ## Where the cached icon came from (file path or pixmap summary), for dumps.
-  item.cacheDesc
+  let slot = item.icons[item.showsAttention.int]
+  if slot.px > 0: slot.desc else: ""
 
 proc iconSurface*(item: TrayItem, px: int): tuple[surface: CairoSurface, real: bool] =
   ## The item's icon as a px*px surface (owned by the item; nil, real=false
-  ## when there is none: the caller draws a placeholder).
-  let attention = item.status == isNeedsAttention and
-    (item.attentionIconName.len > 0 or item.attentionPixmaps.len > 0)
-  let key = px * 2 + attention.int
-  if item.cacheKey == key:
-    return (item.cache, item.cacheReal)
-  item.freeCache()
+  ## when there is none: the caller draws a placeholder). The normal and the
+  ## attention icon are cached separately; a missing icon is looked up again
+  ## after IconMissMs.
+  let attention = item.showsAttention
+  template slot: untyped = item.icons[attention.int]
+  if slot.px == px and (slot.surface != nil or nowMs() < slot.retryAt):
+    return (slot.surface, slot.surface != nil)
+  if slot.surface != nil:
+    cairo_surface_destroy(slot.surface)
+  slot = IconSlot()
   let
     name = if attention: item.attentionIconName else: item.iconName
     pixmaps = if attention: item.attentionPixmaps else: item.pixmaps
@@ -897,11 +947,9 @@ proc iconSurface*(item: TrayItem, px: int): tuple[surface: CairoSurface, real: b
         let p = pixmaps[index]
         desc = "pixmap:" & $p.width & "x" & $p.height & ":" &
           toHex(p.data[1 .. 3]) & "-" & toHex(p.data[p.data.len - 3 .. ^1])
-  item.cache = surface
-  item.cacheKey = key
-  item.cacheReal = surface != nil
-  item.cacheDesc = desc
-  return (item.cache, item.cacheReal)
+  slot = IconSlot(surface: surface, px: px, desc: desc,
+    retryAt: if surface == nil: nowMs() + IconMissMs else: 0)
+  return (surface, surface != nil)
 
 proc itemIface(item: TrayItem): string =
   if item.iface.len > 0: item.iface else: ItemInterfaces[0]
@@ -926,7 +974,10 @@ proc callScroll(t: Tray, item: TrayItem, delta: int) =
 
 proc setTheme*(t: Tray, iconTheme: string) =
   ## Applies a changed `trayIconTheme` (config reload): the icons are looked
-  ## up and rendered again.
+  ## up and rendered again. Nothing happens when it did not change.
+  if iconTheme == t.iconTheme:
+    return
+  t.iconTheme = iconTheme
   setIconTheme(iconTheme)
   for item in t.items:
     item.freeCache()
@@ -963,8 +1014,9 @@ proc closeMenu*(t: Tray) =
     return
   t.menu = nil
   log "tray: menu closed (" & menu.path & ")", lvlDebug
-  for id in menu.openIds:
-    t.menuCall(menu, id, "closed")
+  # The submenus first, the root menu (0, opened first) last.
+  for i in countdown(menu.openIds.high, 0):
+    t.menuCall(menu, menu.openIds[i], "closed")
   for slot in menu.slots:
     discard sd_bus_slot_unref(slot)
   t.changed()
@@ -992,6 +1044,8 @@ proc openMenu*(t: Tray, item: TrayItem, x, y: int) =
     t.requests.del cast[int](req)
     t.closeMenu()
     return
+  menu.openIds.add 0
+  t.menuCall(menu, 0, "opened")
   t.changed()
 
 proc menuActivate*(t: Tray, id: int) =

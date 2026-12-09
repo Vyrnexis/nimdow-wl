@@ -5,7 +5,7 @@ import
   ../wl/client as wlclient,
   ../wl/cairo,
   ../wl/cursor,
-  ../wl/shm,
+  ../wl/shellsurface,
   ../tray/tray,
   ../wl/protocols/[river_window_management_v1, viewporter, fractional_scale_v1]
 
@@ -79,9 +79,7 @@ type
 
   StatusBar* = ref object
     ctx*: BarContext
-    scaled*: ScaledSurface
-    shell*: RiverShellSurfaceV1
-    node*: RiverNodeV1
+    surf*: ShellSurface
     settings*: BarSettings
     ## The (sanitized) tag texts, in drawing order.
     tagLabels*: seq[string]
@@ -89,7 +87,6 @@ type
     wanted*, drawn*: BarState
     fonts*: FontSet
     fontErrorLogged*: bool
-    pool*: ShmPool
     parsed*: ParsedStatus
     ## Text measurements are valid for this config generation and scale.
     metricsGen*, metricsScale*: int
@@ -187,3 +184,19 @@ type
 proc `=destroy`(f: var FontSetObj) =
   for desc in f.fonts:
     pango_font_description_free(desc)
+
+proc wake*(ctx: BarContext) =
+  ## Requests a manage sequence (pointer events and buffer releases do not
+  ## start one by themselves).
+  if ctx.requestManage != nil:
+    ctx.requestManage()
+
+proc newShellSurface*(ctx: BarContext, name: cstring, scale120: int,
+    onScale: proc() {.closure.}): ShellSurface =
+  ## A shell surface that requests a manage sequence when a buffer is released.
+  newShellSurface(
+    ctx.compositor, ctx.viewporter, ctx.fractionalManager, ctx.manager, ctx.shm,
+    name, scale120, onScale, proc() = ctx.wake()
+  )
+
+proc node*(this: StatusBar): RiverNodeV1 = this.surf.node

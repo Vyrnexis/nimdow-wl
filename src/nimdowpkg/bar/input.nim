@@ -65,7 +65,7 @@ proc setCursor(p: BarPointer, serial: uint32, scale: int) =
     (image.hotspotX.int div scale).int32, (image.hotspotY.int div scale).int32
   )
 
-proc scale120*(this: StatusBar): int = this.scaled.scale120
+proc scale120*(this: StatusBar): int = this.surf.scaled.scale120
 
 proc resetScroll(p: BarPointer) =
   p.axisAcc = 0
@@ -91,7 +91,7 @@ proc pointerEnter(data: pointer, obj: WlPointer, serial: uint32, surface: WlSurf
           target.enter(p.x, p.y)
         return
     for bar in p.ctx.bars:
-      if bar.scaled.surface == surface:
+      if bar.surf.scaled.surface == surface:
         p.focus = bar
         p.setCursor(serial, max(1, (bar.scale120 + 119) div 120))
         if p.ctx.barHover != nil:
@@ -126,8 +126,7 @@ proc queueClick(p: BarPointer, button: int) =
   if p.focus == nil:
     return
   p.ctx.clicks.add BarClick(bar: p.focus, x: p.x, y: p.y, button: button)
-  if p.ctx.requestManage != nil:
-    p.ctx.requestManage()
+  p.ctx.wake()
 
 proc pointerButton(data: pointer, obj: WlPointer, serial, time, button,
     state: uint32) {.cdecl.} =

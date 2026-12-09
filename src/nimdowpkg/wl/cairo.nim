@@ -83,3 +83,14 @@ proc pango_layout_index_to_pos*(l: PangoLayout, index: cint,
 proc pango_font_description_from_string*(s: cstring): PangoFontDescription {.importc, cdecl.}
 proc pango_font_description_free*(d: PangoFontDescription) {.importc, cdecl.}
 proc g_object_unref*(o: pointer) {.importc, cdecl.}
+
+proc surfaceForBuffer*(data: pointer, pixelW, pixelH, logicalW, logicalH: int): CairoSurface =
+  ## A cairo surface on an ARGB32 buffer of `pixelW` x `pixelH` physical
+  ## pixels, drawn in `logicalW` x `logicalH` logical units (device scale).
+  ## Release it with cairo_surface_destroy.
+  result = cairo_image_surface_create_for_data(
+    data, CAIRO_FORMAT_ARGB32, pixelW.cint, pixelH.cint, (pixelW * 4).cint
+  )
+  cairo_surface_set_device_scale(
+    result, pixelW.float / logicalW.float, pixelH.float / logicalH.float
+  )

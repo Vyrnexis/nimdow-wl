@@ -10,12 +10,11 @@
 import
   std/[tables, strutils, unicode],
   fonts,
-  render,
   statusbar,
   types,
   ../config/configloader,
   ../wl/cairo,
-  ../wl/shm,
+  ../wl/shellsurface,
   ../wl/protocols/river_window_management_v1,
   ../wm/commands
 
@@ -203,10 +202,8 @@ type
     sections: seq[OverlaySection]
     ## Incremented when the content changed.
     gen: int
-    scaled: ScaledSurface
-    pool: ShmPool
-    shell: RiverShellSurfaceV1
-    node: RiverNodeV1
+    ## Nil while closed.
+    surf: ShellSurface
     target: InputTarget
     ## The overlay was clicked (handled by the window manager).
     clicked*: bool
@@ -220,7 +217,7 @@ type
 proc newHotkeyOverlay*(ctx: BarContext): HotkeyOverlay =
   HotkeyOverlay(ctx: ctx)
 
-proc isOpen*(this: HotkeyOverlay): bool = this.shell != nil
+proc isOpen*(this: HotkeyOverlay): bool = this.surf != nil
 
 proc setContent*(this: HotkeyOverlay, config: Config, settings: BarSettings) =
   this.config = config
@@ -238,28 +235,18 @@ proc open*(this: HotkeyOverlay, scale120: int) =
   let
     ctx = this.ctx
     overlay = this
-  this.scaled = newScaledSurface(
-    ctx.compositor, ctx.viewporter, ctx.fractionalManager, scale120,
-    proc() =
-      overlay.target.scale120 = overlay.scaled.scale120
-      if ctx.requestManage != nil:
-        ctx.requestManage()
+  this.surf = ctx.newShellSurface("nimdow-overlay", scale120, proc() =
+    overlay.target.scale120 = overlay.surf.scaled.scale120
+    ctx.wake()
   )
-  this.pool = newShmPool(ctx.shm, "nimdow-overlay", proc() =
-    if ctx.requestManage != nil:
-      ctx.requestManage()
-  )
-  this.shell = river_window_manager_v1_get_shell_surface(ctx.manager, this.scaled.surface)
-  this.node = river_shell_surface_v1_get_node(this.shell)
   this.target = InputTarget(
-    surface: this.scaled.surface, scale120: this.scaled.scale120,
+    surface: this.surf.scaled.surface, scale120: this.surf.scaled.scale120,
     button: proc(button, x, y: int) =
       # Only the left button closes it: scrolling and the other buttons do not.
       if button != 1:
         return
       overlay.clicked = true
-      if ctx.requestManage != nil:
-        ctx.requestManage()
+      ctx.wake()
   )
   ctx.targets.add this.target
   this.hasLaid = false
@@ -270,11 +257,8 @@ proc close*(this: HotkeyOverlay) =
   if not this.isOpen:
     return
   this.ctx.removeTarget(this.target)
-  this.pool.destroy()
-  river_node_v1_destroy(this.node)
-  river_shell_surface_v1_destroy(this.shell)
-  this.scaled.destroy()
-  this.shell = nil
+  this.surf.destroy()
+  this.surf = nil
   this.target = nil
 
 proc sectionHeight(this: HotkeyOverlay, section: int): int =
@@ -293,29 +277,23 @@ proc pack(this: HotkeyOverlay, limit: int): seq[Column] =
 
 proc computeLayout(this: HotkeyOverlay, areaWidth, areaHeight: int) =
   ## Columns, as few as fit the output, and the size of the overlay (logical pixels).
-  let
-    desc = this.fonts.primary
-    surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1)
-    deviceScale = this.scaled.scale120.float / 120.0
-  # Measured like drawn: with the device scale, so the font metrics match.
-  cairo_surface_set_device_scale(surface, deviceScale, deviceScale)
-  let cr = cairo_create(surface)
-  this.rowHeight = textSize(cr, "Ag", desc).h + rowPad
+  let desc = this.fonts.primary
   var
     labelWidths, keysWidths: seq[int]
     tallest, total = 0
-  for i, section in this.sections:
-    var label = textSize(cr, section.title, desc).w
-    var keys = 0
-    for row in section.rows:
-      label = max(label, textSize(cr, row.label, desc).w)
-      keys = max(keys, textSize(cr, row.keys, desc).w)
-    labelWidths.add label
-    keysWidths.add keys
-    tallest = max(tallest, this.sectionHeight(i))
-    total += this.sectionHeight(i)
-  cairo_destroy(cr)
-  cairo_surface_destroy(surface)
+  # Measured like drawn: with the device scale, so the font metrics match.
+  withMeasureCr(this.surf.scaled.scale120, cr):
+    this.rowHeight = textSize(cr, "Ag", desc).h + rowPad
+    for i, section in this.sections:
+      var label = textSize(cr, section.title, desc).w
+      var keys = 0
+      for row in section.rows:
+        label = max(label, textSize(cr, row.label, desc).w)
+        keys = max(keys, textSize(cr, row.keys, desc).w)
+      labelWidths.add label
+      keysWidths.add keys
+      tallest = max(tallest, this.sectionHeight(i))
+      total += this.sectionHeight(i)
 
   let availHeight = areaHeight * screenPercent div 100 - 2 * (pad + border)
   var limit = availHeight
@@ -345,31 +323,18 @@ proc computeLayout(this: HotkeyOverlay, areaWidth, areaHeight: int) =
   this.width = int(this.contentWidth.float * shrink)
   this.height = int(this.contentHeight.float * shrink)
 
-proc draw(this: HotkeyOverlay, data: pointer) =
+proc draw(this: HotkeyOverlay, cr: Cairo) =
+  ## Draws the content at its full size (scaled down to the overlay's).
   let
     settings = this.settings
     desc = this.fonts.primary
-    surface = cairo_image_surface_create_for_data(
-      data, CAIRO_FORMAT_ARGB32, this.pool.width.cint, this.pool.height.cint,
-      (this.pool.width * 4).cint
-    )
-  cairo_surface_set_device_scale(
-    surface, this.pool.width.float / this.contentWidth.float,
-    this.pool.height.float / this.contentHeight.float
-  )
-  let
-    cr = cairo_create(surface)
     background = toColor(settings.bgColor, settings.transparency)
     frame = toColor(settings.menuBorderColor)
     normal = toColor(settings.fgColor)
     heading = toColor(settings.selectionColor)
     keys = toColor(settings.hasWindowsColor)
   proc show(color: Color, text: string, x, y: int) =
-    let layout = newLayout(cr, text, desc)
-    cairo_set_source_rgba(cr, color.r, color.g, color.b, color.a)
-    cairo_move_to(cr, x.cdouble, (y + rowPad div 2).cdouble)
-    pango_cairo_show_layout(cr, layout)
-    g_object_unref(layout)
+    cr.drawText(text, desc, color, x, y + rowPad div 2)
   cr.fillRect(frame, 0, 0, this.contentWidth, this.contentHeight, true)
   cr.fillRect(background, border, border, this.contentWidth - 2 * border,
     this.contentHeight - 2 * border, true)
@@ -386,9 +351,6 @@ proc draw(this: HotkeyOverlay, data: pointer) =
         y += this.rowHeight
       y += sectionGap
     x += column.labelWidth + keyGap + column.keysWidth + columnGap
-  cairo_destroy(cr)
-  cairo_surface_flush(surface)
-  cairo_surface_destroy(surface)
 
 proc flush*(this: HotkeyOverlay, x, y, width, height: int) =
   ## Centers the overlay in the output area, puts it on top of everything and
@@ -396,28 +358,21 @@ proc flush*(this: HotkeyOverlay, x, y, width, height: int) =
   if not this.isOpen:
     return
   let key = DrawKey(
-    areaWidth: width, areaHeight: height, scale120: this.scaled.scale120, gen: this.gen
+    areaWidth: width, areaHeight: height, scale120: this.surf.scaled.scale120, gen: this.gen
   )
   if not this.hasLaid or this.laid != key:
     this.computeLayout(width, height)
     this.laid = key
     this.hasLaid = true
   river_node_v1_set_position(
-    this.node, (x + (width - this.width) div 2).int32, (y + (height - this.height) div 2).int32
+    this.surf.node, (x + (width - this.width) div 2).int32, (y + (height - this.height) div 2).int32
   )
-  river_node_v1_place_top(this.node)
+  river_node_v1_place_top(this.surf.node)
   if this.hasDrawn and this.drawn == key:
     return
-  if this.width <= 0 or this.height <= 0 or
-      not this.pool.resize(this.scaled.physical(this.width), this.scaled.physical(this.height)):
+  if this.width <= 0 or this.height <= 0:
     return
-  let index = this.pool.acquire()
-  if index == -1:
-    # Retried once a buffer is released (the pool requests a manage sequence).
-    return
-  this.draw(this.pool.data(index))
-  this.scaled.prepare(this.width, this.height)
-  river_shell_surface_v1_sync_next_commit(this.shell)
-  this.pool.present(index, this.scaled.surface)
-  this.drawn = key
-  this.hasDrawn = true
+  if this.surf.present(this.width, this.height, proc(cr: Cairo) = this.draw(cr),
+      this.contentWidth, this.contentHeight):
+    this.drawn = key
+    this.hasDrawn = true

@@ -87,3 +87,63 @@ proc fontSetFor*(ctx: BarContext, names: seq[string]): FontSet =
   if ctx.fontCache == nil or ctx.fontCache.names != names:
     ctx.fontCache = buildFontSet(names)
   ctx.fontCache
+
+# ---------------------------------------------------------------------------
+# Drawing helpers
+# ---------------------------------------------------------------------------
+
+type Color* = tuple[r, g, b, a: float]
+
+proc toColor*(hex: int, alpha: uint8 = 255): Color =
+  (
+    ((hex shr 16) and 0xff).float / 255,
+    ((hex shr 8) and 0xff).float / 255,
+    (hex and 0xff).float / 255,
+    alpha.float / 255
+  )
+
+proc setSource*(cr: Cairo, color: Color) =
+  cairo_set_source_rgba(cr, color.r, color.g, color.b, color.a)
+
+proc fillRect*[X, Y, W, H: SomeNumber](
+  cr: Cairo, color: Color, x: X, y: Y, w: W, h: H, replace = false
+) =
+  ## `replace` writes the color as is (also its alpha) instead of blending.
+  if w <= 0 or h <= 0:
+    return
+  if replace:
+    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE)
+  cr.setSource(color)
+  cairo_rectangle(cr, x.cdouble, y.cdouble, w.cdouble, h.cdouble)
+  cairo_fill(cr)
+  if replace:
+    cairo_set_operator(cr, CAIRO_OPERATOR_OVER)
+
+proc showLayout*(cr: Cairo, layout: PangoLayout, color: Color, x, y: int) =
+  ## Draws the laid out text with its top left corner at x, y.
+  cr.setSource(color)
+  cairo_move_to(cr, x.cdouble, y.cdouble)
+  pango_cairo_show_layout(cr, layout)
+
+proc drawText*(cr: Cairo, text: string, desc: PangoFontDescription, color: Color,
+    x, y: int) =
+  ## Lays out and draws the text with its top left corner at x, y.
+  let layout = newLayout(cr, text, desc)
+  cr.showLayout(layout, color, x, y)
+  g_object_unref(layout)
+
+template withMeasureCr*(scale120: int, cr, body: untyped) =
+  ## Runs `body` with `cr` a scratch cairo context for measuring text, with the
+  ## device scale of a surface at `scale120` so the font metrics (hinting)
+  ## match the drawing.
+  block:
+    let
+      surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1)
+      deviceScale = scale120.float / 120.0
+    cairo_surface_set_device_scale(surface, deviceScale, deviceScale)
+    let cr = cairo_create(surface)
+    try:
+      body
+    finally:
+      cairo_destroy(cr)
+      cairo_surface_destroy(surface)

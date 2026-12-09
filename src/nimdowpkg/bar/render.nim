@@ -22,30 +22,6 @@ const
 # Drawing
 # ---------------------------------------------------------------------------
 
-type Color* = tuple[r, g, b, a: float]
-
-proc toColor*(hex: int, alpha: uint8 = 255): Color =
-  (
-    ((hex shr 16) and 0xff).float / 255,
-    ((hex shr 8) and 0xff).float / 255,
-    (hex and 0xff).float / 255,
-    alpha.float / 255
-  )
-
-proc fillRect*[X, Y, W, H: SomeNumber](
-  cr: Cairo, color: Color, x: X, y: Y, w: W, h: H, replace = false
-) =
-  ## `replace` writes the color as is (also its alpha) instead of blending.
-  if w <= 0 or h <= 0:
-    return
-  if replace:
-    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE)
-  cairo_set_source_rgba(cr, color.r, color.g, color.b, color.a)
-  cairo_rectangle(cr, x.cdouble, y.cdouble, w.cdouble, h.cdouble)
-  cairo_fill(cr)
-  if replace:
-    cairo_set_operator(cr, CAIRO_OPERATOR_OVER)
-
 proc tagLabels*(tagSettings: TagSettings): seq[string] =
   ## The texts of the tags, ready to be drawn.
   for tagSetting in tagSettings.values():
@@ -100,9 +76,7 @@ proc cellEnd(layout: PangoLayout, text: string, width, cell: int): int =
 proc drawLayout(this: StatusBar, layout: PangoLayout, height, x: int, color: Color) =
   ## Draws an already laid out text of the given height at x, vertically
   ## centered in the bar.
-  cairo_set_source_rgba(this.cr, color.r, color.g, color.b, color.a)
-  cairo_move_to(this.cr, x.cdouble, ((this.wanted.height - height) div 2).cdouble)
-  pango_cairo_show_layout(this.cr, layout)
+  this.cr.showLayout(layout, color, x, (this.wanted.height - height) div 2)
 
 proc fontFor(this: StatusBar, index: int): PangoFontDescription =
   if index == -1:
@@ -134,7 +108,7 @@ proc blockMetricsFor(this: StatusBar, probe: string): BlockMetrics =
       textTop = ((this.wanted.height - logicalH) div 2).float
       top = textTop + ink.y.float / PANGO_SCALE
       bottom = top + ink.height.float / PANGO_SCALE
-      sy = if this.wanted.height > 0: this.pool.height.float / this.wanted.height.float
+      sy = if this.wanted.height > 0: this.surf.pool.height.float / this.wanted.height.float
         else: 1.0
       snappedTop = max(0.0, floor(top * sy) / sy)
       snappedBottom = min(this.wanted.height.float, ceil(bottom * sy) / sy)
@@ -330,9 +304,7 @@ proc renderTray(this: StatusBar, minX: int): int =
         let
           layout = this.setText(letter, this.fonts.primary)
           (w, h) = layout.pixelSize()
-        cairo_set_source_rgba(this.cr, fg.r, fg.g, fg.b, fg.a)
-        cairo_move_to(this.cr, (x + (size - w) div 2).cdouble, (y + (size - h) div 2).cdouble)
-        pango_cairo_show_layout(this.cr, layout)
+        this.cr.showLayout(layout, fg, x + (size - w) div 2, y + (size - h) div 2)
     this.trayRegions.add TrayRegion(
       uid: item.uid, id: item.id, status: item.status, hasIcon: real, x: x, width: size
     )
@@ -402,22 +374,12 @@ proc renderActiveWindowTitle(this: StatusBar, region, minRenderX, maxRenderX: in
       start: pos, stop: pos + info.width, kind: ckTitle, first: width, textX: pos
     )
 
-proc draw*(this: StatusBar, data: pointer) =
-  ## Draws the whole bar into the pixel buffer.
+proc draw*(this: StatusBar, cr: Cairo) =
+  ## Draws the whole bar (in logical units).
   let
     width = this.wanted.width
     height = this.wanted.height
-    # The buffer is in physical pixels, drawing is in logical units.
-    pixelWidth = this.pool.width
-    pixelHeight = this.pool.height
-    surface = cairo_image_surface_create_for_data(
-      data, CAIRO_FORMAT_ARGB32, pixelWidth.cint, pixelHeight.cint,
-      (pixelWidth * 4).cint
-    )
-  cairo_surface_set_device_scale(
-    surface, pixelWidth.float / width.float, pixelHeight.float / height.float
-  )
-  this.cr = cairo_create(surface)
+  this.cr = cr
   if this.layout == nil:
     this.layout = pango_cairo_create_layout(this.cr)
   else:
@@ -439,10 +401,7 @@ proc draw*(this: StatusBar, data: pointer) =
   let statusLeft = this.renderStatus(trayLeft, tagLengthPixels)
   this.renderActiveWindowTitle(titleRegion, tagLengthPixels, statusLeft - boxWidth * 2)
 
-  cairo_destroy(this.cr)
   this.cr = nil
-  cairo_surface_flush(surface)
-  cairo_surface_destroy(surface)
 
 proc characterOffsets(this: StatusBar, region: Clickable): seq[int] =
   ## The x offsets of the characters of the region, relative to its start: the

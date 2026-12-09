@@ -31,12 +31,13 @@ import
   ../wl/cairo,
   ../wl/cursor,
   ../wl/shm,
+  ../wl/shellsurface,
   ../tray/tray,
   ../wl/protocols/[river_window_management_v1, viewporter, fractional_scale_v1]
 
 export types.BarTag, types.FontSet, types.StatusBar, types.TrayRegion, types.ClickedRegion,
   types.BarClick, types.InputTarget, types.BarContext
-export input.newBarContext, input.scale120
+export input.newBarContext, input.scale120, types.node
 export fonts.primary, fonts.newLayout, fonts.textSize
 export render.regionAt
 
@@ -57,19 +58,8 @@ proc newStatusBar*(
   result.drawn.trayVersion = -1
   GC_ref result
   let bar = result
-  result.scaled = newScaledSurface(
-    ctx.compositor, ctx.viewporter, ctx.fractionalManager, 120,
-    proc() =
-      # Redrawn in the next manage sequence.
-      if ctx.requestManage != nil:
-        ctx.requestManage()
-  )
-  result.pool = newShmPool(ctx.shm, "nimdow-bar", proc() =
-    if ctx.requestManage != nil:
-      ctx.requestManage()
-  )
-  result.shell = river_window_manager_v1_get_shell_surface(ctx.manager, result.scaled.surface)
-  result.node = river_shell_surface_v1_get_node(result.shell)
+  # A new scale is drawn in the next manage sequence.
+  result.surf = ctx.newShellSurface("nimdow-bar", 120, proc() = ctx.wake())
   result.fonts = ctx.fontSetFor(settings.fonts)
   ctx.bars.add bar
 
@@ -109,10 +99,7 @@ proc destroy*(this: StatusBar) =
     this.ctx.bars.delete index
   if this.layout != nil:
     g_object_unref(this.layout)
-  this.pool.destroy()
-  river_node_v1_destroy(this.node)
-  river_shell_surface_v1_destroy(this.shell)
-  this.scaled.destroy()
+  this.surf.destroy()
   GC_unref this
 
 proc setConfig*(this: StatusBar, settings: BarSettings, tagSettings: TagSettings) =
@@ -186,31 +173,17 @@ proc flush*(this: StatusBar, x, y, width: int, visible: bool) =
     this.trayRegions.setLen 0
     if this.drawn.visible:
       # Unmap the bar.
-      river_shell_surface_v1_sync_next_commit(this.shell)
-      wl_surface_attach(this.scaled.surface, nil, 0, 0)
-      wl_surface_commit(this.scaled.surface)
+      river_shell_surface_v1_sync_next_commit(this.surf.shell)
+      wl_surface_attach(this.surf.scaled.surface, nil, 0, 0)
+      wl_surface_commit(this.surf.scaled.surface)
     # A hidden bar keeps no buffers; `resize` allocates them again on show.
-    this.pool.destroy()
+    this.surf.pool.destroy()
     this.drawn = this.wanted
     return
 
   if this.wanted == this.drawn:
     return
 
-  let
-    pixelWidth = this.scaled.physical(width)
-    pixelHeight = this.scaled.physical(this.wanted.height)
-  if not this.pool.resize(pixelWidth, pixelHeight):
-    # Allocation failed (logged). `drawn` stays stale, so the next flush tries
-    # again; no manage sequence is requested here.
-    return
-  let index = this.pool.acquire()
-  if index == -1:
-    # Both buffers are still held by the compositor; the pool asks for a new
-    # manage sequence once one is released.
-    return
-  this.draw(this.pool.data(index))
-  this.scaled.prepare(width, this.wanted.height)
-  river_shell_surface_v1_sync_next_commit(this.shell)
-  this.pool.present(index, this.scaled.surface)
-  this.drawn = this.wanted
+  # On failure `drawn` stays stale, so a later flush tries again.
+  if this.surf.present(width, this.wanted.height, proc(cr: Cairo) = this.draw(cr)):
+    this.drawn = this.wanted

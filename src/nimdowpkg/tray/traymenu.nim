@@ -22,12 +22,12 @@ import
 
 import
   ../config/configloader,
-  ../bar/statusbar,
+  ../bar/[statusbar, types, fonts],
   tray,
   icons,
   ../wl/client as wlclient,
   ../wl/cairo,
-  ../wl/shm,
+  ../wl/shellsurface,
   ../wl/protocols/river_window_management_v1
 
 const
@@ -83,10 +83,7 @@ type
     ## Incremented when the content or the layout changed.
     contentGen: int
     target: InputTarget
-    scaled: ScaledSurface
-    pool: ShmPool
-    shell: RiverShellSurfaceV1
-    node: RiverNodeV1
+    surf: ShellSurface
     mapped: bool
     drawn: DrawKey
     ## `drawn` is valid.
@@ -172,10 +169,6 @@ proc selectable(entry: MenuEntry): bool = entry.enabled and not entry.separator
 # Layout
 # ---------------------------------------------------------------------------
 
-proc toRgba(hex: int, alpha = 1.0): tuple[r, g, b, a: float] =
-  (((hex shr 16) and 0xff).float / 255, ((hex shr 8) and 0xff).float / 255,
-    (hex and 0xff).float / 255, alpha)
-
 proc oneLine(s: string): string =
   result = s
   for c in result.mitems:
@@ -188,39 +181,32 @@ proc computeLayout(popup: MenuPopup) =
     m = popup.mgr
     settings = m.bar.barSettings
     desc = m.fonts.primary
-    # Measured like drawn: with the popup's device scale, so the font metrics
-    # (hinting) match.
-    surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1)
-  let deviceScale = popup.scaled.scale120.float / 120.0
-  cairo_surface_set_device_scale(surface, deviceScale, deviceScale)
-  let
-    cr = cairo_create(surface)
-    textH = textSize(cr, "Ag", desc).h
-    rowH = max(m.bar.height, textH + 6)
-  if popup.tip.len > 0:
-    var maxW = 0
-    for line in popup.tip:
-      maxW = max(maxW, textSize(cr, oneLine(line), desc).w)
-    popup.width = maxW + 2 * (border + tipPadH)
-    popup.height = textH * popup.tip.len + 2 * (border + padV)
-    cairo_destroy(cr)
-    cairo_surface_destroy(surface)
-    inc popup.contentGen
-    return
   var
     y = border + padV
     maxText = 0
-  popup.rows.setLen 0
-  for entry in popup.entries:
-    if entry.separator:
-      popup.rows.add Row(y: y, h: separatorH, entry: entry)
-      y += separatorH
-    else:
-      maxText = max(maxText, textSize(cr, oneLine(entry.label), desc).w)
-      popup.rows.add Row(y: y, h: rowH, entry: entry)
-      y += rowH
-  cairo_destroy(cr)
-  cairo_surface_destroy(surface)
+  # Measured like drawn: with the popup's device scale, so the font metrics
+  # (hinting) match.
+  withMeasureCr(popup.surf.scaled.scale120, cr):
+    let
+      textH = textSize(cr, "Ag", desc).h
+      rowH = max(m.bar.height, textH + 6)
+    if popup.tip.len > 0:
+      var maxW = 0
+      for line in popup.tip:
+        maxW = max(maxW, textSize(cr, oneLine(line), desc).w)
+      popup.width = maxW + 2 * (border + tipPadH)
+      popup.height = textH * popup.tip.len + 2 * (border + padV)
+      inc popup.contentGen
+      return
+    popup.rows.setLen 0
+    for entry in popup.entries:
+      if entry.separator:
+        popup.rows.add Row(y: y, h: separatorH, entry: entry)
+        y += separatorH
+      else:
+        maxText = max(maxText, textSize(cr, oneLine(entry.label), desc).w)
+        popup.rows.add Row(y: y, h: rowH, entry: entry)
+        y += rowH
   popup.width = max(settings.menuWidthMin.int, 2 * border + markerW + maxText + textGap + arrowW)
   popup.height = y + padV + border
   if popup.selected >= popup.rows.len:
@@ -315,22 +301,17 @@ proc drawRow(popup: MenuPopup, cr: Cairo, index: int) =
     desc = m.fonts.primary
     row = popup.rows[index]
     entry = row.entry
-    fg = toRgba(settings.fgColor)
-    sel = toRgba(settings.selectionColor)
+    fg = toColor(settings.fgColor)
+    sel = toColor(settings.selectionColor)
     left = border
     width = popup.width - 2 * border
   if entry.separator:
-    cairo_set_source_rgba(cr, fg.r, fg.g, fg.b, 0.25)
-    cairo_rectangle(cr, (left + 6).cdouble, (row.y + row.h div 2).cdouble,
-      (width - 12).cdouble, 1)
-    cairo_fill(cr)
+    cr.fillRect((fg.r, fg.g, fg.b, 0.25), left + 6, row.y + row.h div 2, width - 12, 1)
     return
-  let alpha = if entry.enabled: 1.0 else: 0.4
+  let ink: Color = (fg.r, fg.g, fg.b, if entry.enabled: 1.0 else: 0.4)
   if index == popup.selected and entry.enabled:
-    cairo_set_source_rgba(cr, sel.r, sel.g, sel.b, 0.3)
-    cairo_rectangle(cr, left.cdouble, row.y.cdouble, width.cdouble, row.h.cdouble)
-    cairo_fill(cr)
-  cairo_set_source_rgba(cr, fg.r, fg.g, fg.b, alpha)
+    cr.fillRect((sel.r, sel.g, sel.b, 0.3), left, row.y, width, row.h)
+  cr.setSource(ink)
   # Marker column: check mark, radio dot or the icon.
   let
     cx = left + markerW div 2
@@ -355,7 +336,7 @@ proc drawRow(popup: MenuPopup, cr: Cairo, index: int) =
   of mtNone:
     if entry.iconName.len > 0:
       let
-        px = max(1, (iconSize * popup.scaled.scale120 + 60) div 120)
+        px = max(1, (iconSize * popup.surf.scaled.scale120 + 60) div 120)
         icon = iconFor(entry.iconName, px)
       if icon != nil:
         cairo_save(cr)
@@ -364,68 +345,41 @@ proc drawRow(popup: MenuPopup, cr: Cairo, index: int) =
         cairo_set_source_surface(cr, icon, 0, 0)
         cairo_paint(cr)
         cairo_restore(cr)
-        cairo_set_source_rgba(cr, fg.r, fg.g, fg.b, alpha)
   # Label.
   let layout = newLayout(cr, oneLine(entry.label), desc)
   var w, h: cint
   pango_layout_get_pixel_size(layout, addr w, addr h)
-  cairo_move_to(cr, (left + markerW).cdouble, (row.y + (row.h - h.int) div 2).cdouble)
-  pango_cairo_show_layout(cr, layout)
+  cr.showLayout(layout, ink, left + markerW, row.y + (row.h - h.int) div 2)
   g_object_unref(layout)
   # Submenu arrow.
   if entry.submenu:
     let arrow = newLayout(cr, "\xE2\x80\xBA", desc)
     pango_layout_get_pixel_size(arrow, addr w, addr h)
-    cairo_move_to(cr, (popup.width - border - arrowW + (arrowW - w.int) div 2 - 2).cdouble,
-      (row.y + (row.h - h.int) div 2).cdouble)
-    pango_cairo_show_layout(cr, arrow)
+    cr.showLayout(arrow, ink, popup.width - border - arrowW + (arrowW - w.int) div 2 - 2,
+      row.y + (row.h - h.int) div 2)
     g_object_unref(arrow)
 
-proc draw(popup: MenuPopup, data: pointer) =
-  let
-    settings = popup.mgr.bar.barSettings
-    surface = cairo_image_surface_create_for_data(
-      data, CAIRO_FORMAT_ARGB32, popup.pool.width.cint, popup.pool.height.cint,
-      (popup.pool.width * 4).cint)
-  cairo_surface_set_device_scale(surface,
-    popup.pool.width.float / popup.width.float, popup.pool.height.float / popup.height.float)
-  let
-    cr = cairo_create(surface)
-    bg = toRgba(settings.bgColor)
-    bc = toRgba(settings.menuBorderColor)
-  cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE)
-  cairo_set_source_rgba(cr, bc.r, bc.g, bc.b, 1.0)
-  cairo_rectangle(cr, 0, 0, popup.width.cdouble, popup.height.cdouble)
-  cairo_fill(cr)
-  cairo_set_source_rgba(cr, bg.r, bg.g, bg.b, 1.0)
-  cairo_rectangle(cr, border.cdouble, border.cdouble, (popup.width - 2 * border).cdouble,
-    (popup.height - 2 * border).cdouble)
-  cairo_fill(cr)
-  cairo_set_operator(cr, CAIRO_OPERATOR_OVER)
+proc draw(popup: MenuPopup, cr: Cairo) =
+  let settings = popup.mgr.bar.barSettings
+  # Opaque: the bar's transparency does not apply to the popups.
+  cr.fillRect(toColor(settings.menuBorderColor), 0, 0, popup.width, popup.height, true)
+  cr.fillRect(toColor(settings.bgColor), border, border, popup.width - 2 * border,
+    popup.height - 2 * border, true)
   if popup.tip.len > 0:
     let
-      fg = toRgba(settings.fgColor)
+      fg = toColor(settings.fgColor)
       desc = popup.mgr.fonts.primary
       lineH = (popup.height - 2 * (border + padV)) div popup.tip.len
-    cairo_set_source_rgba(cr, fg.r, fg.g, fg.b, 1.0)
     for i, line in popup.tip:
-      let layout = newLayout(cr, oneLine(line), desc)
-      cairo_move_to(cr, (border + tipPadH).cdouble, (border + padV + i * lineH).cdouble)
-      pango_cairo_show_layout(cr, layout)
-      g_object_unref(layout)
+      cr.drawText(oneLine(line), desc, fg, border + tipPadH, border + padV + i * lineH)
   for i in 0 ..< popup.rows.len:
     popup.drawRow(cr, i)
-  cairo_destroy(cr)
-  cairo_surface_flush(surface)
-  cairo_surface_destroy(surface)
 
 # ---------------------------------------------------------------------------
 # Popups
 # ---------------------------------------------------------------------------
 
-proc requestManage(m: MenuManager) =
-  if m.ctx.requestManage != nil:
-    m.ctx.requestManage()
+proc requestManage(m: MenuManager) = m.ctx.wake()
 
 proc setBar(m: MenuManager, bar: StatusBar) =
   m.bar = bar
@@ -453,29 +407,22 @@ proc newPopup(m: MenuManager, level, parentId: int, entries: seq[MenuEntry],
   )
   GC_ref result
   let popup = result
-  result.scaled = newScaledSurface(
-    ctx.compositor, ctx.viewporter, ctx.fractionalManager, m.bar.scale120,
-    proc() =
-      # A tooltip has no input target.
-      if popup.target != nil:
-        popup.target.scale120 = popup.scaled.scale120
-      inc popup.contentGen
-      popup.mgr.requestManage()
-  )
-  result.pool = newShmPool(ctx.shm, "nimdow-menu", proc() =
+  result.surf = ctx.newShellSurface("nimdow-menu", m.bar.scale120, proc() =
+    # A tooltip has no input target.
+    if popup.target != nil:
+      popup.target.scale120 = popup.surf.scaled.scale120
+    inc popup.contentGen
     popup.mgr.requestManage()
   )
-  result.shell = river_window_manager_v1_get_shell_surface(ctx.manager, result.scaled.surface)
-  result.node = river_shell_surface_v1_get_node(result.shell)
   if tip.len > 0:
     # A tooltip never takes the pointer: an empty input region.
     let region = wl_compositor_create_region(ctx.compositor)
-    wl_surface_set_input_region(result.scaled.surface, region)
+    wl_surface_set_input_region(result.surf.scaled.surface, region)
     wl_region_destroy(region)
     result.computeLayout()
     return
   result.target = InputTarget(
-    surface: result.scaled.surface, scale120: result.scaled.scale120,
+    surface: result.surf.scaled.surface, scale120: result.surf.scaled.scale120,
     enter: proc(x, y: int) = popup.onMotion(x, y),
     motion: proc(x, y: int) = popup.onMotion(x, y),
     button: proc(button, x, y: int) =
@@ -503,10 +450,7 @@ proc destroyPopup(m: MenuManager, popup: MenuPopup) =
     m.ctx.removeTarget(popup.target)
   if m.pendPopup == popup:
     m.pendPopup = nil
-  popup.pool.destroy()
-  river_node_v1_destroy(popup.node)
-  river_shell_surface_v1_destroy(popup.shell)
-  popup.scaled.destroy()
+  popup.surf.destroy()
   let index = m.popups.find(popup)
   if index >= 0:
     m.popups.delete index
@@ -728,7 +672,7 @@ proc keyboardEnter(data: pointer, obj: WlKeyboard, serial: uint32, surface: WlSu
     keys: ptr WlArray) {.cdecl.} =
   let m = cast[MenuManager](data)
   for popup in m.popups:
-    if popup.scaled.surface == surface:
+    if popup.surf.scaled.surface == surface:
       m.keyboardFocused = true
       m.keyboardSurface = surface
 
@@ -830,7 +774,7 @@ proc keyboardShell*(m: MenuManager): RiverShellSurfaceV1 =
   ## The shell surface that should have the keyboard focus (nil: none, or not
   ## mapped yet).
   if m != nil and m.popups.len > 0 and m.popups[0].mapped:
-    return m.popups[0].shell
+    return m.popups[0].surf.shell
 
 proc refreshPopups(m: MenuManager, tray: Tray) =
   ## The session's tree changed: update the popups (closing those whose
@@ -1049,25 +993,17 @@ proc flush*(m: MenuManager) =
   if m.tip != nil:
     all.add m.tip
   for popup in all:
-    river_node_v1_set_position(popup.node, popup.x.int32, popup.y.int32)
-    river_node_v1_place_top(popup.node)
+    river_node_v1_set_position(popup.surf.node, popup.x.int32, popup.y.int32)
+    river_node_v1_place_top(popup.surf.node)
     let key = DrawKey(
-      width: popup.width, height: popup.height, scale120: popup.scaled.scale120,
+      width: popup.width, height: popup.height, scale120: popup.surf.scaled.scale120,
       contentGen: popup.contentGen, selected: popup.selected
     )
     if popup.hasDrawn and popup.drawn == key:
       continue
-    if not popup.pool.resize(popup.scaled.physical(popup.width),
-        popup.scaled.physical(popup.height)):
+    let p = popup
+    if not popup.surf.present(popup.width, popup.height, proc(cr: Cairo) = p.draw(cr)):
       continue
-    let index = popup.pool.acquire()
-    if index == -1:
-      # Retried once a buffer is released (the pool requests a manage sequence).
-      continue
-    popup.draw(popup.pool.data(index))
-    popup.scaled.prepare(popup.width, popup.height)
-    river_shell_surface_v1_sync_next_commit(popup.shell)
-    popup.pool.present(index, popup.scaled.surface)
     popup.drawn = key
     popup.hasDrawn = true
     if not popup.mapped:

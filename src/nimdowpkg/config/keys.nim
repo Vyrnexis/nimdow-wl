@@ -1,5 +1,4 @@
 import
-  strutils,
   tables
 
 import ../wl/protocols/river_window_management_v1
@@ -9,6 +8,9 @@ import ../wl/protocols/river_window_management_v1
 type Keysym* = uint32
 
 const NoSymbol* = 0'u32
+
+proc xkb_keysym_to_lower(keysym: uint32): uint32 {.
+  importc, cdecl, header: "<xkbcommon/xkbcommon.h>".}
 
 proc xkb_keysym_from_name(name: cstring, flags: cint): uint32 {.
   importc, cdecl, header: "<xkbcommon/xkbcommon.h>".}
@@ -37,9 +39,9 @@ proc toKeysym*(key: string): Keysym =
   ## level (shift is NOT applied; Super+Shift+1 matches the keysym `1`, not
   ## `exclam`) and requires the modifiers to match exactly. So letters must be
   ## lowercase: a config key "R" (keysym `R`, shift level) could never match.
-  if key.len == 1 and key[0] in {'A'..'Z'}:
-    return xkb_keysym_from_name(key.toLowerAscii.cstring, 0)
+  ## This holds for any cased keysym, not only ASCII ("Adiaeresis" is lowered too).
   result = xkb_keysym_from_name(key.cstring, 0)
   if result == NoSymbol:
     # "return" for "Return" and the like.
     result = xkb_keysym_from_name(key.cstring, XKB_KEYSYM_CASE_INSENSITIVE)
+  result = xkb_keysym_to_lower(result)

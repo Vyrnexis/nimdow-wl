@@ -6,6 +6,9 @@ import ../wm/tags, ../sys/logger
 
 const tableName = "appRule"
 const globChar = '*'
+const knownKeys = [
+  "title", "class", "instance", "monitor", "tags", "state", "x", "y", "width", "height"
+]
 
 type
   WindowState* = enum
@@ -107,20 +110,35 @@ proc parseAppRules*(table: TomlTable): seq[AppRule] =
         raise newException(Exception, "appRule must be a table!")
 
       let appRuleTable = appRuleTableToml.tableVal
+      for key in appRuleTable.keys:
+        if key notin knownKeys:
+          log "appRule " & $(index + 1) & ": unknown key \"" & key & "\" ignored", lvlWarn
       let appRule = newAppRule()
       appRule.title = appRuleTable.getStringProperty("title")
       appRule.class = appRuleTable.getStringProperty("class")
       appRule.instance = appRuleTable.getStringProperty("instance")
       appRule.monitorID = appRuleTable.getMonitorID()
       appRule.tagIDs = appRuleTable.getTagIDs()
+      # A rule without a matcher would match every window (the first match wins).
+      if appRule.title.len == 0 and appRule.class.len == 0 and appRule.instance.len == 0:
+        log "appRule " & $(index + 1) & ": needs a title, class or instance; skipped", lvlWarn
+        continue
       let state = appRuleTable.getStringProperty("state").toLower()
-      appRule.state = parseEnum[WindowState](state, wsNormal)
-      if state.len > 0 and $appRule.state != state:
+      var knownState = false
+      for windowState in WindowState:
+        if $windowState == state:
+          appRule.state = windowState
+          knownState = true
+      if state.len > 0 and not knownState:
         log "appRule " & $(index + 1) & ": unknown state \"" & state & "\", using normal", lvlWarn
       appRule.x = appRuleTable.getIntProperty("x", -1)
       appRule.y = appRuleTable.getIntProperty("y", -1)
       appRule.width = appRuleTable.getIntProperty("width")
       appRule.height = appRuleTable.getIntProperty("height")
+      for (name, size) in [("width", addr appRule.width), ("height", addr appRule.height)]:
+        if size[] < 0:
+          log "appRule " & $(index + 1) & ": " & name & " must not be negative; ignored", lvlWarn
+          size[] = 0
       result.add(appRule)
     except Exception:
       log "appRule " & $(index + 1) & ": " & getCurrentExceptionMsg(), lvlError
@@ -130,6 +148,8 @@ proc globMatches*(str, sub: string): bool =
   ## (suffix) or "foo*" (prefix). An empty `sub` matches anything.
   if sub.len == 0 or str == sub:
     return true
+  if globChar notin sub:
+    return false
   let
     text = sub.strip(chars = {globChar})
     leading = sub.startsWith(globChar)

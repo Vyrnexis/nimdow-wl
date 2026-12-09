@@ -9,6 +9,13 @@ describe "Key names":
     assert toKeysym("R") == toKeysym("r")
     assert toKeysym("r") != NoSymbol
 
+  it "lowers the keysym of any cased letter, not only ASCII":
+    assert toKeysym("Adiaeresis") == toKeysym("adiaeresis")
+    assert toKeysym("Adiaeresis") != NoSymbol
+    assert toKeysym("Cyrillic_A") == toKeysym("Cyrillic_a")
+    assert toKeysym("Cyrillic_A") != NoSymbol
+    assert toKeysym("1") != NoSymbol and toKeysym("1") != toKeysym("exclam")
+
   it "accepts key names in any case":
     assert toKeysym("return") == toKeysym("Return")
     assert toKeysym("Return") != NoSymbol

@@ -20,6 +20,10 @@ export options
 const embeddedDefaultConfig = staticRead("../../../config.default.toml")
   ## Last-resort copy of config.default.toml, used when no config file can be read.
 
+const processActionPrefix = "exec:"
+  ## Keys the startProcess actions in `Config.actionIdentifierTable`, so a command
+  ## equal to a control name cannot replace the built-in action.
+
 var configLoc*: string
 
 proc userConfigPath*(): string =
@@ -165,6 +169,13 @@ type
     appRules*: seq[AppRule]
     input*: InputSettings
 
+const
+  maxPixels = 1000
+    ## Upper bound of gaps, borders, paddings and steps; larger values only break the layout.
+  maxBarHeight = 500
+  maxMonitors = 64
+  maxScratchpad = 10000
+
 proc removeTransparencyFromHexColor(color: int): int =
   return color or (0xff shl 24)
 
@@ -226,7 +237,8 @@ proc newConfig*(): Config =
 # Typed accessors for config values: a missing key yields none, a value of the
 # wrong type is logged and also yields none, so the caller keeps its default.
 
-proc getInt(table: TomlTableRef, name: string, min = int.low): Option[int] =
+proc getInt(table: TomlTableRef, name: string, min = int.low, max = int.high): Option[int] =
+  ## A value below `min` is rejected; one above `max` is clamped to it.
   if not table.hasKey(name):
     return
   let value = table[name]
@@ -234,6 +246,9 @@ proc getInt(table: TomlTableRef, name: string, min = int.low): Option[int] =
     log name & " is not an integer value!", lvlWarn
   elif value.intVal < min:
     log name & " must be at least " & $min & "!", lvlWarn
+  elif value.intVal > max:
+    log name & " must be at most " & $max & "; using " & $max, lvlWarn
+    result = some(max)
   else:
     result = some(value.intVal.int)
 
@@ -282,17 +297,23 @@ proc getEnum[T: enum](table: TomlTableRef, name: string): Option[T] =
   log name & " has an invalid value: \"" & text.get & "\"", lvlWarn
 
 proc parseHex*(text: string): Option[int] =
-  ## Parses "rrggbb", "#rrggbb" or "0xrrggbb".
-  try:
-    result = some(fromHex[int](text.strip()))
-  except ValueError:
-    discard
+  ## Parses "rrggbb", "#rrggbb" or "0xrrggbb": exactly six hex digits.
+  var digits = text.strip()
+  if digits.startsWith('#'):
+    digits = digits[1 .. ^1]
+  elif digits.startsWith("0x") or digits.startsWith("0X"):
+    digits = digits[2 .. ^1]
+  if digits.len != 6:
+    return
+  for c in digits:
+    if c notin HexDigits:
+      return
+  result = some(fromHex[int](digits))
 
 proc getHex(table: TomlTableRef, name: string): Option[int] =
+  ## A non-string value is already reported by `getStr`.
   let text = table.getStr(name)
   if text.isNone:
-    if table.hasKey(name):
-      log name & " is not a proper hex value! Ensure it is wrapped in double quotes", lvlWarn
     return
   result = parseHex(text.get)
   if result.isNone:
@@ -392,20 +413,21 @@ proc populateControlAction(
 ) =
   let
     action = binding.name
+    actionKey = if binding.isProcess: processActionPrefix & action else: action
     keyCombos = getKeyCombos(configTable, action)
   for keyCombo in keyCombos:
-    if this.actionIdentifierTable.hasKey(action):
-      this.registerCombo(keyCombo, this.actionIdentifierTable[action], binding, whileLocked)
+    if this.actionIdentifierTable.hasKey(actionKey):
+      this.registerCombo(keyCombo, this.actionIdentifierTable[actionKey], binding, whileLocked)
     else:
       raise newException(Exception, "Invalid key config action: \"" & action & "\" does not exist")
 
-proc runCommand(this: Config, cmd: string) =
+proc runCommand(cmd: string) =
   if not spawnShell(cmd):
     log "Failed to start command: " & cmd, lvlWarn
 
-proc runCommands(this: Config, commands: varargs[string]) =
+proc runCommands(commands: varargs[string]) =
   for cmd in commands:
-    this.runCommand(cmd)
+    runCommand(cmd)
 
 proc getAutostartCommands(configTable: TomlTable): seq[string] =
   if not configTable.hasKey("autostart"):
@@ -427,22 +449,22 @@ proc getAutostartCommands(configTable: TomlTable): seq[string] =
       log repr(cmd) & " is not a string", lvlWarn
 
 proc runAutostartCommands*(this: Config, configTable: TomlTable) =
-  this.runCommands(getAutostartCommands(configTable))
+  runCommands(getAutostartCommands(configTable))
 
 proc runCommandWithArgs(this: Config, command: string, arguments: varargs[string]) =
   var cmd = command.replace("%0", arguments.join " ")
   for i, argument in arguments:
     cmd = cmd.replace("%" & $(i + 1), argument)
-  this.runCommand(cmd)
+  runCommand(cmd)
 
 proc populateAppRules*(this: Config, configTable: TomlTable) =
   guarded "appRule":
     this.appRules = configTable.parseAppRules()
 
 proc configureExternalProcess(this: Config, command: string) =
-  this.actionIdentifierTable[command] =
+  this.actionIdentifierTable[processActionPrefix & command] =
     proc(keyCombo: KeyCombo) =
-      this.runCommands(command)
+      runCommands(command)
 
 proc populateMonitorSettings(this: Config, configTable: TomlTable) =
   if not configTable.hasKey("monitors"):
@@ -475,7 +497,10 @@ proc populateMonitorSettings(this: Config, configTable: TomlTable) =
     try:
       monitorID = parseInt(monitorIDStr)
     except ValueError:
-      log "Invalid monitor ID: " & monitorIDStr, lvlError
+      monitorID = 0
+    # Monitors count from 1; "01" or "+1" would be a second spelling of 1.
+    if monitorID < 1 or $monitorID != monitorIDStr:
+      log "Invalid monitor ID: " & monitorIDStr & " (use 1, 2, ...)", lvlError
       continue
 
     var monitorSettings: MonitorSettings = deepcopy this.defaultMonitorSettings
@@ -536,7 +561,7 @@ proc populateExternalProcessSettings(this: Config, configTable: TomlTable) =
         raise newException(Exception, "Invalid \"startProcess\" configuration: Missing \"command\" string!")
       let command = commandOpt.get
 
-      let clickRegion = declaration.getInt("clickRegion")
+      let clickRegion = declaration.getInt("clickRegion", 1)
       if clickRegion.isSome:
         if declaration.hasKey("keys"):
           log "startProcess \"" & command & "\" sets both clickRegion and keys; " &
@@ -560,7 +585,7 @@ proc populateLayoutSettings*(
   for (key, field, min) in [("gapSize", addr layoutSettings.gapSize, 0),
                             ("outerGap", addr layoutSettings.outerGap, 0),
                             ("resizeStep", addr layoutSettings.resizeStep, 1)]:
-    let value = settingsTable.getInt(key, min)
+    let value = settingsTable.getInt(key, min, maxPixels)
     if value.isSome:
       field[] = value.get.uint
 
@@ -592,12 +617,12 @@ proc populateBarSettings*(this: Config, barSettings: var BarSettings, settingsTa
     barSettings.transparency = min(transparency.get, 255).uint8
   setIfSome barSettings.showIndicator, settingsTable.getBool("barShowIndicator")
 
-  for (key, field) in [("trayIconPadding", addr barSettings.trayIconPadding),
-                       ("trayIconSpacing", addr barSettings.trayIconSpacing),
-                       ("menuWidthMin", addr barSettings.menuWidthMin),
-                       ("barTagPadding", addr barSettings.tagPadding),
-                       ("barHeight", addr barSettings.height)]:
-    let value = settingsTable.getInt(key, 0)
+  for (key, field, max) in [("trayIconPadding", addr barSettings.trayIconPadding, maxPixels),
+                            ("trayIconSpacing", addr barSettings.trayIconSpacing, maxPixels),
+                            ("menuWidthMin", addr barSettings.menuWidthMin, maxPixels),
+                            ("barTagPadding", addr barSettings.tagPadding, maxPixels),
+                            ("barHeight", addr barSettings.height, maxBarHeight)]:
+    let value = settingsTable.getInt(key, 0, max)
     if value.isSome:
       field[] = value.get.uint
 
@@ -632,13 +657,13 @@ proc populateGeneralSettings*(this: Config, configTable: TomlTable) =
 
   # Window settings
   setIfSome this.windowSettings.borderWidth,
-    settingsTable.getInt("borderWidth", 0).map(proc(v: int): uint = v.uint)
+    settingsTable.getInt("borderWidth", 0, maxPixels).map(proc(v: int): uint = v.uint)
   for (key, field) in [("floatingWidth", addr this.windowSettings.floatingWidth),
                        ("floatingHeight", addr this.windowSettings.floatingHeight)]:
     let percent = settingsTable.getInt(key, 10)
     if percent.isSome:
       field[] = min(percent.get, 100)
-  setIfSome this.windowSettings.floatingStep, settingsTable.getInt("floatingStep", 1)
+  setIfSome this.windowSettings.floatingStep, settingsTable.getInt("floatingStep", 1, maxPixels)
   for (key, field) in [("borderColorUnfocused", addr this.windowSettings.borderColorUnfocused),
                        ("borderColorFocused", addr this.windowSettings.borderColorFocused)]:
     let color = settingsTable.getHex(key)
@@ -648,15 +673,15 @@ proc populateGeneralSettings*(this: Config, configTable: TomlTable) =
   # General settings
   setIfSome this.loggingEnabled, settingsTable.getBool("loggingEnabled")
   setIfSome this.trayEnabled, settingsTable.getBool("trayEnabled")
-  setIfSome this.trayMonitor, settingsTable.getInt("trayMonitor", 0)
+  setIfSome this.trayMonitor, settingsTable.getInt("trayMonitor", 0, maxMonitors)
   setIfSome this.trayIconTheme, settingsTable.getStr("trayIconTheme")
   setIfSome this.lockCommand, settingsTable.getStr("lockCommand")
   setIfSome this.hotkeyOverlayAtStartup, settingsTable.getBool("hotkeyOverlayAtStartup")
   setIfSome this.reverseTagScrolling, settingsTable.getBool("reverseTagScrolling")
 
   # Scratchpad settings
-  setIfSome this.scratchpadSettings.width, settingsTable.getInt("scratchpadWidth", 1)
-  setIfSome this.scratchpadSettings.height, settingsTable.getInt("scratchpadHeight", 1)
+  setIfSome this.scratchpadSettings.width, settingsTable.getInt("scratchpadWidth", 1, maxScratchpad)
+  setIfSome this.scratchpadSettings.height, settingsTable.getInt("scratchpadHeight", 1, maxScratchpad)
 
   let modKey = settingsTable.getStr("modKey")
   if modKey.isSome:

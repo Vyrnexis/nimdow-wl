@@ -195,6 +195,54 @@ describe "App rules":
     assert rules[0].state == wsNormal
     assert rules[0].monitorID == -1
 
+  it "skips a rule without title, class or instance":
+    let toml = parseString """
+    [[appRule]]
+    state = "floating"
+
+    [[appRule]]
+    class = ""
+    tags = [ 2 ]
+
+    [[appRule]]
+    title = "t"
+    """
+    let rules = parseAppRules(toml.tableVal[])
+    assert rules.len == 1
+    assert rules[0].title == "t"
+
+  it "keeps a rule with an unknown key":
+    let toml = parseString """
+    [[appRule]]
+    class = "a"
+    tag = [ 2 ]
+    """
+    let rules = parseAppRules(toml.tableVal[])
+    assert rules.len == 1
+    assert rules[0].tagIDs.len == 0
+
+  it "treats a negative size as unset":
+    let toml = parseString """
+    [[appRule]]
+    class = "a"
+    width = -5
+    height = 300
+    """
+    let rules = parseAppRules(toml.tableVal[])
+    assert rules.len == 1
+    assert rules[0].width == 0
+    assert rules[0].height == 300
+
+  it "does not accept a style-insensitive state":
+    let toml = parseString """
+    [[appRule]]
+    class = "a"
+    state = "Full_Screen"
+    """
+    let rules = parseAppRules(toml.tableVal[])
+    assert rules.len == 1
+    assert rules[0].state == wsNormal
+
   it "globMatches":
     assert globMatches("", "") == true
     assert globMatches("foo", "") == true

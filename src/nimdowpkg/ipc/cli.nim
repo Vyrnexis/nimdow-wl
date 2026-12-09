@@ -2,8 +2,7 @@ import
   os,
   net,
   strutils,
-  strformat,
-  parseopt
+  strformat
 
 import
   ipc,
@@ -31,13 +30,9 @@ proc handleWMCommand(commandStr: string): bool =
   ## Returns if the command was sent.
   var socket: Socket
   try:
-    socket = newSocket(AF_UNIX, SOCK_STREAM, IPPROTO_IP)
-    let socketLoc = findSocketPath()
-    socket.connectUnix(socketLoc)
+    socket = connectToRunning()
   except CatchableError:
     log "Failed to connect to live socket: " & getCurrentExceptionMsg(), lvlError
-    if socket != nil:
-      socket.close()
     return false
 
   let message = fmt"{ipcPrefix} {commandStr}"
@@ -62,30 +57,44 @@ proc handleSpecialCommand(strArr: seq[string]): bool =
     of "c", "config":
       if strArr.len < 2:
         log "config needs a path: nimdow-wl --config <path>", lvlError
-        return false
+        quit(1)
       configloader.configLoc = strArr[1]
       return true
     else:
-      log "Unknown command", lvlError
+      log "Unknown command: " & strArr[0], lvlError
+      quit(1)
   return false
+
+proc parseArguments(args: seq[string]): seq[string] =
+  ## The command (leading dashes dropped, "--name=value" and "--name:value" split)
+  ## followed by its arguments, taken literally: they may start with a dash
+  ## ("--status -50%"). A "--" before the arguments is dropped.
+  var rest = 0
+  for index, arg in args:
+    rest = index + 1
+    if arg == "--":
+      continue
+    if arg.startsWith('-'):
+      let option = arg.strip(trailing = false, chars = {'-'})
+      let split = option.find({'=', ':'})
+      if split >= 0:
+        result.add option[0 ..< split]
+        if split + 1 < option.len:
+          result.add option[split + 1 .. ^1]
+      else:
+        result.add option
+    else:
+      result.add arg
+    break
+  if rest < args.len and args[rest] == "--":
+    inc rest
+  result.add args[rest .. ^1]
 
 proc handleCommandLineParams*(): bool =
   ## Executes actions based on cli params.
   ## Returns if nimdow-wl is intended to be ran normally.
-  var p = initOptParser()
-  var strArr: seq[string]
-
-  while true:
-    p.next()
-
-    case p.kind:
-      of cmdEnd: break
-      of cmdShortOption, cmdLongOption, cmdArgument:
-        # Only options carry leading dashes; arguments (paths, tag numbers) are kept as is.
-        let option = if p.kind == cmdArgument: p.key else: p.key.replace("-")
-        strArr.add option
-        if p.val.len > 0:
-          strArr.add p.val
+  ## Exits with code 1 when the command cannot be sent or is unknown.
+  var strArr = parseArguments(commandLineParams())
 
   # The running instance has another working directory: send an absolute path.
   if strArr.len > 1 and strArr[0].toLowerAscii == "dumpstate":
@@ -97,7 +106,7 @@ proc handleCommandLineParams*(): bool =
   let commandStr = strArr.join(" ")
   # The first param must be a valid command to be sent.
   if parseCommand(strArr[0].toLowerAscii).isSome:
-    discard handleWMCommand(commandStr)
+    if not handleWMCommand(commandStr):
+      quit(1)
     return false
   return handleSpecialCommand(strArr)
-

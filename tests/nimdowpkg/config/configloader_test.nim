@@ -210,6 +210,102 @@ describe "Config settings":
     config = loaded "[settings]\n"
     assert config.defaultMonitorSettings.barSettings.hasWindowsColor == 0xf8f8f2
 
+  it "derives the menu border color from the selection color only when it is not set":
+    var config = loaded """
+    [settings]
+    barSelectionColor = "112233"
+    """
+    assert config.defaultMonitorSettings.barSettings.menuBorderColor == 0x112233
+    config = loaded """
+    [settings]
+    barSelectionColor = "112233"
+    menuBorderColor = "445566"
+    """
+    assert config.defaultMonitorSettings.barSettings.menuBorderColor == 0x445566
+
+  it "parses only six-digit hex colors":
+    assert parseHex("ff8000") == some(0xff8000)
+    assert parseHex("#ff8000") == some(0xff8000)
+    assert parseHex("0xFF8000") == some(0xff8000)
+    assert parseHex(" #00ff00 ") == some(0x00ff00)
+    for bad in ["", "#", "#fff", "fff", "12345", "1234567", "#1234567", "0x", "gg0000", "#-00000", "0x0x0000"]:
+      assert parseHex(bad).isNone, bad
+
+  it "keeps the default for a malformed hex color":
+    let config = loaded """
+    [settings]
+    barBackgroundColor = "#fff"
+    barForegroundColor = ""
+    borderColorFocused = "1234567"
+    """
+    assert config.defaultMonitorSettings.barSettings.bgColor == 0x282a36
+    assert config.defaultMonitorSettings.barSettings.fgColor == 0xf8f8f2
+    assert config.windowSettings.borderColorFocused == (0x50fa7b or (0xff shl 24))
+
+  it "clamps huge numeric settings":
+    let config = loaded """
+    [settings]
+    gapSize = 5000
+    outerGap = 1001
+    resizeStep = 99999
+    borderWidth = 100000
+    barHeight = 100000
+    floatingStep = 2000
+    menuWidthMin = 5000
+    scratchpadWidth = 1000000
+    trayMonitor = 1000
+    """
+    let monitor = config.defaultMonitorSettings
+    assert monitor.layoutSettings.gapSize == 1000
+    assert monitor.layoutSettings.outerGap == 1000
+    assert monitor.layoutSettings.resizeStep == 1000
+    assert config.windowSettings.borderWidth == 1000
+    assert monitor.barSettings.height == 500
+    assert config.windowSettings.floatingStep == 1000
+    assert monitor.barSettings.menuWidthMin == 1000
+    assert config.scratchpadSettings.width == 10000
+    assert config.trayMonitor == 64
+
+  it "ignores monitor tables whose id is not a canonical positive integer":
+    let config = loaded """
+    [settings]
+
+    [monitors.0.tags.2]
+    displayString = "zero"
+
+    [monitors.01.tags.2]
+    displayString = "padded"
+
+    [monitors.-1.tags.2]
+    displayString = "negative"
+
+    [monitors.2.tags.2]
+    displayString = "two"
+    """
+    assert config.monitorSettings.len == 1
+    assert config.monitorSettings.hasKey(2)
+
+  it "does not let a startProcess command replace the control of the same name":
+    var killed = 0
+    let config = newConfig()
+    config.configureAction("reloadconfig", proc(keyCombo: KeyCombo) = inc killed)
+    config.load(parseConfig """
+    [controls.reloadConfig]
+    keys = [ "q" ]
+    modifiers = [ "super" ]
+
+    [[startProcess]]
+    command = "reloadconfig"
+    keys = [ "w" ]
+    modifiers = [ "super" ]
+    """)
+    assert config.keyComboTable.len == 2
+    config.actionIdentifierTable["reloadconfig"](("q", 0'u32))
+    assert killed == 1
+    assert config.actionIdentifierTable.hasKey("exec:reloadconfig")
+    assert config.keyComboTable[("w", ModifierTable["super"])] ==
+      config.actionIdentifierTable["exec:reloadconfig"]
+
   it "accepts colors with a leading #":
     let config = loaded """
     [settings]

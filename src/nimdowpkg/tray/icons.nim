@@ -21,6 +21,9 @@ const
   MaxPngSize = 1024
   ## How long a failed lookup is remembered (icons can be installed later).
   MissTtl = initDuration(seconds = 30)
+  ## Cache size caps (the caches are cleared/pruned when they grow past these).
+  MaxLookupCache = 512
+  MaxMissCache = 512
 
 type
   IconPixmap* = object
@@ -183,7 +186,14 @@ proc distance(dir: ThemeDir, px: int): int =
     elif px > hi: px - hi
     else: 0
 
+proc validIconName*(name: string): bool =
+  ## Whether `name` is safe to join to a directory: not empty, no path
+  ## separator, not "." or "..".
+  name.len > 0 and '/' notin name and '\0' notin name and name != "." and name != ".."
+
 proc findFlat(dir, name: string): string =
+  if not validIconName(name):
+    return ""
   for ext in [".svg", ".png"]:
     if fileExists(dir / name & ext):
       return dir / name & ext
@@ -231,6 +241,8 @@ proc findIconFile*(name, themePath: string, px: int): string =
     return ""
   if name[0] == '/':
     return if fileExists(name): name else: ""
+  if not validIconName(name):
+    return ""
   if themeName.len == 0:
     setIconTheme("")
   let key = name & "|" & $px & "|" & themePath
@@ -263,9 +275,21 @@ proc findIconFile*(name, themePath: string, px: int): string =
       break
     candidate = candidate[0 ..< dash]
   if found.len > 0:
+    if lookupCache.len >= MaxLookupCache:
+      clear lookupCache
     lookupCache[key] = found
   elif themePath.len == 0:
     # Not for items with a theme path: it may be filled in later.
+    if missCache.len >= MaxMissCache:
+      let now = getMonoTime()
+      var expired: seq[string]
+      for k, until in missCache:
+        if now >= until:
+          expired.add k
+      for k in expired:
+        missCache.del k
+      if missCache.len >= MaxMissCache:
+        clear missCache
     missCache[key] = getMonoTime() + MissTtl
   return found
 

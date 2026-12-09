@@ -46,3 +46,29 @@ describe "PNG size limit":
     assert pngTooLarge(path)
     writeFile(path, "not a png at all, just text")
     assert pngTooLarge(path)
+
+describe "Icon name safety":
+
+  it "rejects names that leave the theme directory":
+    assert not validIconName("")
+    assert not validIconName(".")
+    assert not validIconName("..")
+    assert not validIconName("../x")
+    assert not validIconName("a/b")
+    assert not validIconName("../../../home/u/x")
+
+  it "accepts plain names":
+    assert validIconName("firefox")
+    assert validIconName("battery-level-50-symbolic")
+    assert validIconName("org.kde.app")
+
+  it "does not read files outside the icon theme path":
+    let root = getTempDir() / "nimdow-icons-traversal-test"
+    let themeDir = root / "theme"
+    createDir(themeDir)
+    defer: removeDir(root)
+    writeFile(root / "secret.png", "x")
+    writeFile(themeDir / "plain.png", "x")
+    assert findIconFile("../secret", themeDir, 22) == ""
+    assert findIconFile("../theme/plain", themeDir, 22) == ""
+    assert findIconFile("plain", themeDir, 22) == themeDir / "plain.png"

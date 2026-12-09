@@ -2,18 +2,13 @@ import
   tables
 
 import ../wl/protocols/river_window_management_v1
+import ../wl/xkb
 
 ## Key helpers for River's xkb bindings (xkbcommon keysyms).
 
 type Keysym* = uint32
 
 const NoSymbol* = 0'u32
-
-proc xkb_keysym_to_lower(keysym: uint32): uint32 {.
-  importc, cdecl, header: "<xkbcommon/xkbcommon.h>".}
-
-proc xkb_keysym_from_name(name: cstring, flags: cint): uint32 {.
-  importc, cdecl, header: "<xkbcommon/xkbcommon.h>".}
 
 ## A table of key modifier names to their respective River modifier masks.
 ## River has no equivalent of caps lock/mod2 (num lock): they are not

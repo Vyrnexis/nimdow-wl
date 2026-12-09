@@ -28,6 +28,7 @@ import
   ../wl/client as wlclient,
   ../wl/cairo,
   ../wl/shellsurface,
+  ../wl/xkb,
   ../wl/protocols/river_window_management_v1
 
 const
@@ -150,18 +151,6 @@ type
     keyboardSurface: WlSurface
     # xkbcommon
     xkbContext, xkbKeymap, xkbState: pointer
-
-proc xkb_context_new(flags: cint): pointer
-  {.importc, header: "<xkbcommon/xkbcommon.h>".}
-proc xkb_keymap_new_from_buffer(ctx: pointer, buffer: cstring, length: csize_t,
-  format, flags: cint): pointer {.importc, header: "<xkbcommon/xkbcommon.h>".}
-proc xkb_keymap_unref(keymap: pointer) {.importc, header: "<xkbcommon/xkbcommon.h>".}
-proc xkb_state_new(keymap: pointer): pointer {.importc, header: "<xkbcommon/xkbcommon.h>".}
-proc xkb_state_unref(state: pointer) {.importc, header: "<xkbcommon/xkbcommon.h>".}
-proc xkb_state_update_mask(state: pointer, depressed, latched, locked, depressedLayout,
-  latchedLayout, lockedLayout: uint32): cint {.importc, header: "<xkbcommon/xkbcommon.h>".}
-proc xkb_state_key_get_one_sym(state: pointer, key: uint32): uint32
-  {.importc, header: "<xkbcommon/xkbcommon.h>".}
 
 proc selectable(entry: MenuEntry): bool = entry.enabled and not entry.separator
 

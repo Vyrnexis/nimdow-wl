@@ -2,7 +2,7 @@
 ## The generated protocol modules in `protocols/` build on this.
 
 import ./pkgconfig
-pkgConfig "wayland-client xkbcommon"
+pkgConfig "wayland-client"
 
 type
   WlFixed* = int32 ## wl_fixed_t, 24.8 signed fixed point.

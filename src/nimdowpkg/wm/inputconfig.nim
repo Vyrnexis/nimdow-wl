@@ -3,6 +3,8 @@ import
   ../config/configloader,
   ../sys/logger,
   ../wl/client,
+  ../wl/shm,
+  ../wl/xkb,
   ../wl/protocols/[river_input_management_v1, river_xkb_config_v1, river_libinput_config_v1]
 
 ## Keyboard (keymap, repeat, numlock) and libinput (touchpad, mouse) settings of
@@ -14,24 +16,10 @@ import
 ## are applied when a device is complete (the `done` events), when the keymap is
 ## ready and on config reload. An unset setting is never sent.
 
-type
-  XkbRuleNames {.importc: "struct xkb_rule_names", header: "<xkbcommon/xkbcommon.h>".} = object
-    rules, model, layout, variant, options: cstring
-
-proc xkb_context_new(flags: cint): pointer {.importc, header: "<xkbcommon/xkbcommon.h>".}
-proc xkb_keymap_new_from_names(
-  ctx: pointer, names: ptr XkbRuleNames, flags: cint
-): pointer {.importc, header: "<xkbcommon/xkbcommon.h>".}
-proc xkb_keymap_get_as_string(keymap: pointer, format: cint): cstring {.
-  importc, header: "<xkbcommon/xkbcommon.h>".}
-proc xkb_keymap_unref(keymap: pointer) {.importc, header: "<xkbcommon/xkbcommon.h>".}
-proc memfd_create(name: cstring, flags: cuint): cint {.importc, header: "<sys/mman.h>".}
 proc c_free(p: pointer) {.importc: "free", header: "<stdlib.h>".}
 proc wl_proxy_destroy(proxy: pointer) {.importc, cdecl.}
 
 const
-  MfdCloexec = 1.cuint
-  MfdAllowSealing = 2.cuint
   FAddSeals = 1033.cint
   AllSeals = 15.cint ## F_SEAL_SEAL | SHRINK | GROW | WRITE
   # River's defaults, for the one of repeatRate/repeatDelay that is not set.
@@ -194,7 +182,7 @@ var keymapListener = RiverXkbKeymapV1Listener(success: keymapSuccess, failure: k
 
 proc keymapFd(text: cstring): cint =
   ## A sealed memfd holding the keymap text; -1 on failure.
-  result = memfd_create("nimdow-keymap", MfdCloexec or MfdAllowSealing)
+  result = memfd_create("nimdow-keymap", MFD_CLOEXEC or MFD_ALLOW_SEALING)
   if result < 0:
     return
   var done = 0

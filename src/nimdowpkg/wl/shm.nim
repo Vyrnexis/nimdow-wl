@@ -8,11 +8,12 @@ import std/posix
 import ../sys/logger
 import ./protocols/[wayland, viewporter, fractional_scale_v1]
 
-proc memfd_create(name: cstring, flags: cuint): cint
+proc memfd_create*(name: cstring, flags: cuint): cint
   {.importc, header: "<sys/mman.h>".}
 
 const
-  MFD_CLOEXEC = 1.cuint
+  MFD_CLOEXEC* = 1.cuint
+  MFD_ALLOW_SEALING* = 2.cuint
 
 type
   ShmBuf = ref object

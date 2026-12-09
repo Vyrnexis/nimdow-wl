@@ -21,10 +21,6 @@ const
   LayoutProperties = ["type", "label", "enabled", "visible", "toggle-type", "toggle-state",
     "children-display", "icon-name"]
 
-proc readBool(m: SdBusMessage, default: bool): bool =
-  var b: cint
-  if sd_bus_message_read(m, "b", addr b) >= 0: b != 0 else: default
-
 proc readEntry(m: SdBusMessage, depth: int, count: var int): MenuEntry =
   ## Reads one `(ia{sv}av)`. Returns nil when the message is malformed.
   ## `count`: entries kept so far in the whole menu (at most MaxEntries).
@@ -37,72 +33,25 @@ proc readEntry(m: SdBusMessage, depth: int, count: var int): MenuEntry =
     return nil
   result.id = id
   var kindOfSubmenu = false
-  if sd_bus_message_enter_container(m, 'a', "{sv}") > 0:
-    while sd_bus_message_enter_container(m, 'e', "sv") > 0:
-      var
-        key: cstring
-        kind: char
-        contents: cstring
-      if sd_bus_message_read(m, "s", addr key) < 0 or
-          sd_bus_message_peek_type(m, addr kind, addr contents) < 0 or
-          sd_bus_message_enter_container(m, 'v', contents) < 0:
-        discard sd_bus_message_exit_container(m)
-        break
-      let
-        name = toStr(key)
-        sig = toStr(contents)
-      var handled = true
-      case name
-      of "label":
-        if sig == "s":
-          var s: cstring
-          if sd_bus_message_read(m, "s", addr s) >= 0:
-            result.label = stripMnemonics(toStr(s))
-        else: handled = false
-      of "enabled": (if sig == "b": result.enabled = readBool(m, true) else: handled = false)
-      of "visible": (if sig == "b": result.visible = readBool(m, true) else: handled = false)
-      of "type":
-        if sig == "s":
-          var s: cstring
-          if sd_bus_message_read(m, "s", addr s) >= 0:
-            result.separator = toStr(s) == "separator"
-        else: handled = false
-      of "toggle-type":
-        if sig == "s":
-          var s: cstring
-          if sd_bus_message_read(m, "s", addr s) >= 0:
-            result.toggle =
-              case toStr(s)
-              of "checkmark": mtCheck
-              of "radio": mtRadio
-              else: mtNone
-        else: handled = false
-      of "toggle-state":
-        if sig == "i":
-          var i: cint
-          if sd_bus_message_read(m, "i", addr i) >= 0:
-            result.checked = i == 1
-        elif sig == "b":
-          result.checked = readBool(m, false)
-        else: handled = false
-      of "children-display":
-        if sig == "s":
-          var s: cstring
-          if sd_bus_message_read(m, "s", addr s) >= 0:
-            kindOfSubmenu = toStr(s) == "submenu"
-        else: handled = false
-      of "icon-name":
-        if sig == "s":
-          var s: cstring
-          if sd_bus_message_read(m, "s", addr s) >= 0:
-            result.iconName = toStr(s)
-        else: handled = false
-      else: handled = false
-      if not handled:
-        discard sd_bus_message_skip(m, contents)
-      discard sd_bus_message_exit_container(m)  # variant
-      discard sd_bus_message_exit_container(m)  # dict entry
-    discard sd_bus_message_exit_container(m)
+  for name, sig in m.dictEntries():
+    case name
+    of "label": (if sig == "s": result.label = stripMnemonics(m.readStr()))
+    of "enabled": (if sig == "b": result.enabled = m.readBool(true))
+    of "visible": (if sig == "b": result.visible = m.readBool(true))
+    of "type": (if sig == "s": result.separator = m.readStr() == "separator")
+    of "toggle-type":
+      if sig == "s":
+        result.toggle =
+          case m.readStr()
+          of "checkmark": mtCheck
+          of "radio": mtRadio
+          else: mtNone
+    of "toggle-state":
+      if sig == "i": result.checked = m.readInt32(0) == 1
+      elif sig == "b": result.checked = m.readBool(false)
+    of "children-display": (if sig == "s": kindOfSubmenu = m.readStr() == "submenu")
+    of "icon-name": (if sig == "s": result.iconName = m.readStr())
+    else: discard
   if sd_bus_message_enter_container(m, 'a', "v") > 0:
     while sd_bus_message_enter_container(m, 'v', "(ia{sv}av)") > 0:
       if depth < MaxDepth and count < MaxEntries:

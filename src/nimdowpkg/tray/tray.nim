@@ -170,10 +170,13 @@ template cguard(errValue: untyped, body: untyped) =
 # Helpers
 # ---------------------------------------------------------------------------
 
-proc nowMs*(): int64 =
+proc nowUsec(): uint64 =
   var ts: Timespec
   discard clock_gettime(CLOCK_MONOTONIC, ts)
-  ts.tv_sec.int64 * 1000 + ts.tv_nsec.int64 div 1_000_000
+  ts.tv_sec.uint64 * 1_000_000'u64 + ts.tv_nsec.uint64 div 1000
+
+proc nowMs*(): int64 =
+  (nowUsec() div 1000).int64
 
 proc plainText*(markup: string): string =
   ## Simple markup (tags, a few entities) removed; `<br>` and `</p>` become
@@ -236,28 +239,35 @@ proc timeoutMs*(t: Tray): int =
   ## How long the event loop may sleep (-1: forever).
   if t.bus == nil:
     return -1
-  var usec: uint64
   result = -1
+  template consider(wait: int) =
+    if result < 0 or wait < result:
+      result = wait
+  var usec: uint64
   if sd_bus_get_timeout(t.bus, addr usec) >= 0 and usec != high(uint64):
-    var ts: Timespec
-    discard clock_gettime(CLOCK_MONOTONIC, ts)
-    let now = ts.tv_sec.uint64 * 1_000_000'u64 + ts.tv_nsec.uint64 div 1000
-    result = if usec <= now: 0 else: ((usec - now) div 1000 + 1).int
+    let now = nowUsec()
+    consider(if usec <= now: 0 else: ((usec - now) div 1000 + 1).int)
   for item in t.items:
     # A refetch due while a GetAll is under way waits for its reply.
     if item.refetchAt > 0 and not item.fetching:
-      let wait = max(0'i64, item.refetchAt - nowMs()).int
-      if result < 0 or wait < result:
-        result = wait
+      consider max(0'i64, item.refetchAt - nowMs()).int
   if t.menu != nil and t.menu.refetchAt > 0:
-    let wait = max(0'i64, t.menu.refetchAt - nowMs()).int
-    if result < 0 or wait < result:
-      result = wait
+    consider max(0'i64, t.menu.refetchAt - nowMs()).int
 
 proc newRequest(t: Tray, req: Request): pointer =
   inc t.nextRequest
   t.requests[t.nextRequest] = req
   cast[pointer](t.nextRequest)
+
+template asyncCall(t: Tray, req: Request, send: untyped): bool =
+  ## Registers `req` and runs `send`, a bool expression that sends the call
+  ## with the request id (`reqId`) as its userdata. The request is forgotten
+  ## when sending failed (returns false).
+  let reqId {.inject.} = t.newRequest(req)
+  let sent = send
+  if not sent:
+    t.requests.del cast[int](reqId)
+  sent
 
 proc findItem*(t: Tray, uid: int): TrayItem =
   for item in t.items:
@@ -322,9 +332,8 @@ proc fetchMenuLayout(t: Tray) =
   if menu.layoutInFlight:
     menu.layoutDirty = true
     return
-  let req = t.newRequest(Request(kind: rkMenuLayout, gen: menu.gen))
-  if not callGetLayout(t.bus, menu.service, menu.path, onReply, req):
-    t.requests.del cast[int](req)
+  if not t.asyncCall(Request(kind: rkMenuLayout, gen: menu.gen),
+      callGetLayout(t.bus, menu.service, menu.path, onReply, reqId)):
     return
   menu.layoutInFlight = true
   menu.layoutDirty = false
@@ -334,12 +343,11 @@ proc fetchItem(t: Tray, item: TrayItem, ifaceIndex: int): bool {.discardable.} =
   let iface =
     if ifaceIndex == 0 and item.iface.len > 0: item.iface
     else: ItemInterfaces[ifaceIndex]
-  let req = t.newRequest(Request(kind: rkItemProps, uid: item.uid, ifaceIndex: ifaceIndex))
   item.fetching = true
-  if sd_bus_call_method_async(
-      t.bus, nil, item.service.cstring, item.path.cstring, PropertiesInterface,
-      "GetAll", onReply, req, "s", iface.cstring) < 0:
-    t.requests.del cast[int](req)
+  if not t.asyncCall(Request(kind: rkItemProps, uid: item.uid, ifaceIndex: ifaceIndex),
+      sd_bus_call_method_async(
+        t.bus, nil, item.service.cstring, item.path.cstring, PropertiesInterface,
+        "GetAll", onReply, reqId, "s", iface.cstring) >= 0):
     item.fetching = false
     return false
   true
@@ -363,17 +371,20 @@ proc addItem(t: Tray, service, path: string) =
   t.emitWatcher("StatusNotifierItemRegistered", item.itemSpec)
   t.emitProperty("RegisteredStatusNotifierItems")
 
-proc addSpec(t: Tray, spec, sender: string) =
-  ## A registered item: "service/path", a bare service, or a path (the
+proc splitSpec(spec, sender: string): tuple[service, path: string] =
+  ## An item as registered: "service/path", a bare service, or a path (the
   ## sender is then the service).
   if spec.startsWith("/"):
-    t.addItem(sender, spec)
+    return (sender, spec)
+  let slash = spec.find('/')
+  if slash > 0:
+    (spec[0 ..< slash], spec[slash .. ^1])
   else:
-    let slash = spec.find('/')
-    if slash > 0:
-      t.addItem(spec[0 ..< slash], spec[slash .. ^1])
-    else:
-      t.addItem(spec, DefaultItemPath)
+    (spec, DefaultItemPath)
+
+proc addSpec(t: Tray, spec, sender: string) =
+  let (service, path) = splitSpec(spec, sender)
+  t.addItem(service, path)
 
 proc registerHost(t: Tray) =
   ## Makes the watcher (ours or somebody else's) know about our host.
@@ -385,25 +396,22 @@ proc registerHost(t: Tray) =
       t.emitProperty("IsStatusNotifierHostRegistered")
       t.emitWatcher("StatusNotifierHostRegistered")
   else:
-    let req = t.newRequest(Request(kind: rkRegisterHost))
-    if sd_bus_call_method_async(
+    discard t.asyncCall(Request(kind: rkRegisterHost),
+      sd_bus_call_method_async(
         t.bus, nil, WatcherName, WatcherPath, WatcherName, "RegisterStatusNotifierHost",
-        onReply, req, "s", t.hostName.cstring) < 0:
-      t.requests.del cast[int](req)
+        onReply, reqId, "s", t.hostName.cstring) >= 0)
 
 proc fetchWatcherItems(t: Tray) =
-  let req = t.newRequest(Request(kind: rkWatcherItems))
-  if sd_bus_call_method_async(
-      t.bus, nil, WatcherName, WatcherPath, PropertiesInterface, "GetAll", onReply, req,
-      "s", WatcherName) < 0:
-    t.requests.del cast[int](req)
+  discard t.asyncCall(Request(kind: rkWatcherItems),
+    sd_bus_call_method_async(
+      t.bus, nil, WatcherName, WatcherPath, PropertiesInterface, "GetAll", onReply, reqId,
+      "s", WatcherName) >= 0)
 
 proc requestName(t: Tray, name: string, flags: uint32, kind: RequestKind) =
-  let req = t.newRequest(Request(kind: kind))
-  if sd_bus_call_method_async(
+  discard t.asyncCall(Request(kind: kind),
+    sd_bus_call_method_async(
       t.bus, nil, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
-      "RequestName", onReply, req, "su", name.cstring, flags) < 0:
-    t.requests.del cast[int](req)
+      "RequestName", onReply, reqId, "su", name.cstring, flags) >= 0)
 
 proc watcherStatusKnown(t: Tray) =
   ## We know whether we own the watcher: host registration, or follow the
@@ -423,13 +431,6 @@ proc watcherStatusKnown(t: Tray) =
 # ---------------------------------------------------------------------------
 # Reply parsing
 # ---------------------------------------------------------------------------
-
-proc readString(m: SdBusMessage, kind: char): string =
-  ## Reads a string-like basic value.
-  var s: cstring
-  let sig = [kind, '\0']
-  if sd_bus_message_read(m, cast[cstring](unsafeAddr sig[0]), addr s) >= 0:
-    result = toStr(s)
 
 proc readPixmaps(m: SdBusMessage): seq[IconPixmap] =
   if sd_bus_message_enter_container(m, 'a', "(iiay)") <= 0:
@@ -455,69 +456,42 @@ proc parseItemProps(m: SdBusMessage, item: TrayItem): bool =
   ## Parses a Properties.GetAll reply (a{sv}) into `item`, a scratch item
   ## (properties not in the reply keep their defaults). The caller commits it
   ## only when this returns true.
-  if sd_bus_message_enter_container(m, 'a', "{sv}") <= 0:
-    return false
   item.status = isActive
-  var count = 0
-  while sd_bus_message_enter_container(m, 'e', "sv") > 0:
+  var
+    count = 0
+    failed = false
+  for name, sig in m.dictEntries(failed):
     inc count
-    var key: cstring
-    var kind: char
-    var contents: cstring
-    if sd_bus_message_read(m, "s", addr key) < 0 or
-        sd_bus_message_peek_type(m, addr kind, addr contents) < 0 or
-        sd_bus_message_enter_container(m, 'v', contents) < 0:
-      return false
-    let
-      name = $key
-      sig = $contents
-    var handled = true
     case name
-    of "Id": (if sig == "s": item.id = readString(m, 's') else: handled = false)
-    of "Title": (if sig == "s": item.title = readString(m, 's') else: handled = false)
-    of "IconName": (if sig == "s": item.iconName = readString(m, 's') else: handled = false)
-    of "AttentionIconName":
-      if sig == "s": item.attentionIconName = readString(m, 's') else: handled = false
-    of "IconThemePath":
-      if sig == "s": item.themePath = readString(m, 's') else: handled = false
+    of "Id": (if sig == "s": item.id = m.readStr())
+    of "Title": (if sig == "s": item.title = m.readStr())
+    of "IconName": (if sig == "s": item.iconName = m.readStr())
+    of "AttentionIconName": (if sig == "s": item.attentionIconName = m.readStr())
+    of "IconThemePath": (if sig == "s": item.themePath = m.readStr())
     of "Menu":
       if sig == "o":
-        item.menu = readString(m, 'o')
+        item.menu = m.readPath()
         if item.menu == "/":
           # "No menu".
           item.menu = ""
-      else: handled = false
     of "Status":
       if sig == "s":
-        case readString(m, 's')
+        case m.readStr()
         of "Passive": item.status = isPassive
         of "NeedsAttention": item.status = isNeedsAttention
         else: item.status = isActive
-      else: handled = false
-    of "ItemIsMenu":
-      if sig == "b":
-        var b: cint
-        if sd_bus_message_read(m, "b", addr b) >= 0:
-          item.isMenu = b != 0
-      else: handled = false
-    of "IconPixmap": (if sig == "a(iiay)": item.pixmaps = readPixmaps(m) else: handled = false)
-    of "AttentionIconPixmap":
-      if sig == "a(iiay)": item.attentionPixmaps = readPixmaps(m) else: handled = false
+    of "ItemIsMenu": (if sig == "b": item.isMenu = m.readBool(item.isMenu))
+    of "IconPixmap": (if sig == "a(iiay)": item.pixmaps = readPixmaps(m))
+    of "AttentionIconPixmap": (if sig == "a(iiay)": item.attentionPixmaps = readPixmaps(m))
     of "ToolTip":
       if sig == "(sa(iiay)ss)" and sd_bus_message_enter_container(m, 'r', "sa(iiay)ss") > 0:
-        discard readString(m, 's')
+        discard m.readStr()
         discard sd_bus_message_skip(m, "a(iiay)")
-        item.tooltipTitle = readString(m, 's')
-        item.tooltipText = readString(m, 's')
+        item.tooltipTitle = m.readStr()
+        item.tooltipText = m.readStr()
         discard sd_bus_message_exit_container(m)
-      else: handled = false
-    else: handled = false
-    if not handled:
-      discard sd_bus_message_skip(m, contents)
-    discard sd_bus_message_exit_container(m)  # variant
-    discard sd_bus_message_exit_container(m)  # dict entry
-  discard sd_bus_message_exit_container(m)
-  return count > 0
+    else: discard
+  return not failed and count > 0
 
 proc commitProps(item, fresh: TrayItem): tuple[changed, iconChanged: bool] =
   ## Copies the parsed properties into the item; reports whether anything
@@ -545,27 +519,13 @@ proc commitProps(item, fresh: TrayItem): tuple[changed, iconChanged: bool] =
   item.menu = fresh.menu
 
 proc parseWatcherItems(t: Tray, m: SdBusMessage) =
-  if sd_bus_message_enter_container(m, 'a', "{sv}") <= 0:
-    return
-  while sd_bus_message_enter_container(m, 'e', "sv") > 0:
-    var key: cstring
-    var kind: char
-    var contents: cstring
-    if sd_bus_message_read(m, "s", addr key) < 0 or
-        sd_bus_message_peek_type(m, addr kind, addr contents) < 0 or
-        sd_bus_message_enter_container(m, 'v', contents) < 0:
-      return
-    if $key == "RegisteredStatusNotifierItems" and $contents == "as":
+  for name, sig in m.dictEntries():
+    if name == "RegisteredStatusNotifierItems" and sig == "as":
       if sd_bus_message_enter_container(m, 'a', "s") > 0:
-        var spec: cstring
-        while sd_bus_message_read(m, "s", addr spec) > 0:
-          t.addSpec($spec, "")
+        var spec: string
+        while m.readStr(spec):
+          t.addSpec(spec, "")
         discard sd_bus_message_exit_container(m)
-    else:
-      discard sd_bus_message_skip(m, contents)
-    discard sd_bus_message_exit_container(m)
-    discard sd_bus_message_exit_container(m)
-  discard sd_bus_message_exit_container(m)
 
 proc onReply(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint {.cdecl.} =
   let t = gTray
@@ -712,17 +672,14 @@ proc onWatcherSignal(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): c
     return 0
   cguard 0:
     let member = toStr(sd_bus_message_get_member(m))
-    var spec: cstring
+    var spec: string
     case member
     of "StatusNotifierItemRegistered":
-      if sd_bus_message_read(m, "s", addr spec) >= 0:
-        t.addSpec($spec, toStr(sd_bus_message_get_sender(m)))
+      if m.readStr(spec):
+        t.addSpec(spec, sender)
     of "StatusNotifierItemUnregistered":
-      if sd_bus_message_read(m, "s", addr spec) >= 0:
-        let s = $spec
-        let slash = s.find('/')
-        let (service, path) =
-          if slash > 0: (s[0 ..< slash], s[slash .. ^1]) else: (s, DefaultItemPath)
+      if m.readStr(spec):
+        let (service, path) = splitSpec(spec, sender)
         let item = t.findBySpec(service, path)
         if item != nil:
           t.removeItem(item)
@@ -777,24 +734,24 @@ proc onNameOwnerChanged(m: SdBusMessage, userdata: pointer,
 proc watcherRegisterItem(m: SdBusMessage, userdata: pointer,
     err: ptr SdBusError): cint {.exportc: "nimdow_watcher_register_item", cdecl.} =
   cguard -1:
-    var spec: cstring
-    if sd_bus_message_read(m, "s", addr spec) < 0:
+    var spec: string
+    if not m.readStr(spec):
       return -22
     discard sd_bus_reply_method_return(m, nil)
     if gTray != nil:
-      gTray.addSpec($spec, toStr(sd_bus_message_get_sender(m)))
+      gTray.addSpec(spec, toStr(sd_bus_message_get_sender(m)))
   return 1
 
 proc watcherRegisterHost(m: SdBusMessage, userdata: pointer,
     err: ptr SdBusError): cint {.exportc: "nimdow_watcher_register_host", cdecl.} =
   cguard -1:
-    var name: cstring
-    if sd_bus_message_read(m, "s", addr name) < 0:
+    var name: string
+    if not m.readStr(name):
       return -22
     discard sd_bus_reply_method_return(m, nil)
     let t = gTray
-    if t != nil and $name notin t.hosts:
-      t.hosts.add $name
+    if t != nil and name notin t.hosts:
+      t.hosts.add name
       t.emitProperty("IsStatusNotifierHostRegistered")
       t.emitWatcher("StatusNotifierHostRegistered")
   return 1
@@ -828,7 +785,8 @@ proc watcherPropVersion(bus: SdBus, path, ifaceName, property: cstring, reply: S
 # Public interface
 # ---------------------------------------------------------------------------
 
-proc shutdown(t: Tray) =
+proc stop*(t: Tray) =
+  ## Closes the bus connection (the tray names go away with it).
   if t.menu != nil:
     for slot in t.menu.slots:
       discard sd_bus_slot_unref(slot)
@@ -843,10 +801,6 @@ proc shutdown(t: Tray) =
     item.freeCache()
   t.items.setLen 0
   t.changed()
-
-proc stop*(t: Tray) =
-  ## Closes the bus connection (the tray names go away with it).
-  t.shutdown()
 
 proc process*(t: Tray) =
   ## Runs due refetches and processes everything sd-bus has pending. Never
@@ -866,7 +820,7 @@ proc process*(t: Tray) =
     let r = sd_bus_process(t.bus, nil)
     if r < 0:
       log "tray: lost the D-Bus connection (" & $r & ")", lvlWarn
-      t.shutdown()
+      t.stop()
       break
     if r == 0:
       break
@@ -958,19 +912,18 @@ proc callPosition(t: Tray, item: TrayItem, member: string, x, y: int) =
   ## Activate, SecondaryActivate, ContextMenu: member(x, y).
   if t.bus == nil:
     return
-  let req = t.newRequest(Request(kind: rkAction, what: member))
-  if sd_bus_call_method_async(t.bus, nil, item.service.cstring, item.path.cstring,
-      item.itemIface.cstring, member.cstring, onReply, req, "ii", x.cint, y.cint) < 0:
-    t.requests.del cast[int](req)
+  discard t.asyncCall(Request(kind: rkAction, what: member),
+    sd_bus_call_method_async(t.bus, nil, item.service.cstring, item.path.cstring,
+      item.itemIface.cstring, member.cstring, onReply, reqId, "ii", x.cint, y.cint) >= 0)
 
 proc callScroll(t: Tray, item: TrayItem, delta: int) =
   ## Scroll(delta, "vertical").
   if t.bus == nil:
     return
-  let req = t.newRequest(Request(kind: rkAction, what: "Scroll"))
-  if sd_bus_call_method_async(t.bus, nil, item.service.cstring, item.path.cstring,
-      item.itemIface.cstring, "Scroll", onReply, req, "is", delta.cint, "vertical".cstring) < 0:
-    t.requests.del cast[int](req)
+  discard t.asyncCall(Request(kind: rkAction, what: "Scroll"),
+    sd_bus_call_method_async(t.bus, nil, item.service.cstring, item.path.cstring,
+      item.itemIface.cstring, "Scroll", onReply, reqId, "is", delta.cint,
+      "vertical".cstring) >= 0)
 
 proc setTheme*(t: Tray, iconTheme: string) =
   ## Applies a changed `trayIconTheme` (config reload): the icons are looked
@@ -1001,10 +954,9 @@ proc menuCall(t: Tray, session: MenuSession, id: int, event: string) =
   ## Event(id, event) of the session's menu (best effort).
   if t.bus == nil:
     return
-  let req = t.newRequest(Request(kind: rkAction, what: "menu event " & event))
-  if not callEvent(t.bus, session.service, session.path, id, event,
-      (nowMs() and 0xffffffff).uint32, onReply, req):
-    t.requests.del cast[int](req)
+  discard t.asyncCall(Request(kind: rkAction, what: "menu event " & event),
+    callEvent(t.bus, session.service, session.path, id, event,
+      (nowMs() and 0xffffffff).uint32, onReply, reqId))
 
 proc closeMenu*(t: Tray) =
   ## Closes the open context menu: "closed" for its open submenus, signals
@@ -1039,9 +991,8 @@ proc openMenu*(t: Tray, item: TrayItem, x, y: int) =
     if sd_bus_match_signal_async(t.bus, addr slot, menu.owner.cstring, menu.path.cstring,
         MenuInterface, member.cstring, onMenuSignal, nil, cast[pointer](menu.gen)) >= 0:
       menu.slots.add slot
-  let req = t.newRequest(Request(kind: rkMenuAbout, gen: menu.gen, menuId: 0))
-  if not callAboutToShow(t.bus, menu.service, menu.path, 0, onReply, req):
-    t.requests.del cast[int](req)
+  if not t.asyncCall(Request(kind: rkMenuAbout, gen: menu.gen, menuId: 0),
+      callAboutToShow(t.bus, menu.service, menu.path, 0, onReply, reqId)):
     t.closeMenu()
     return
   menu.openIds.add 0
@@ -1061,9 +1012,8 @@ proc menuSubmenuOpened*(t: Tray, id: int) =
   if menu == nil or id in menu.openIds:
     return
   menu.openIds.add id
-  let req = t.newRequest(Request(kind: rkMenuAbout, gen: menu.gen, menuId: id))
-  if not callAboutToShow(t.bus, menu.service, menu.path, id, onReply, req):
-    t.requests.del cast[int](req)
+  discard t.asyncCall(Request(kind: rkMenuAbout, gen: menu.gen, menuId: id),
+    callAboutToShow(t.bus, menu.service, menu.path, id, onReply, reqId))
   t.menuCall(menu, id, "opened")
 
 proc menuSubmenuClosed*(t: Tray, id: int) =
@@ -1073,7 +1023,7 @@ proc menuSubmenuClosed*(t: Tray, id: int) =
   menu.openIds.delete menu.openIds.find(id)
   t.menuCall(menu, id, "closed")
 
-proc menuOpenFor*(t: Tray, uid: int): bool =
+proc menuOpenFor(t: Tray, uid: int): bool =
   t != nil and t.menu != nil and t.menu.uid == uid
 
 proc toggleMenu(t: Tray, item: TrayItem, x, y: int) =

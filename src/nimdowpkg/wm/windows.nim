@@ -263,7 +263,16 @@ proc assignUnassigned*(this: WindowManager) =
         # Relaid out (the other windows hidden) by `applyManageState`.
         monitor.setSelectedClient(client)
     else:
-      monitor.addClient(client)
+      # From a removed output: it keeps its tags that exist here, and a
+      # floating client its position relative to the monitor (see `syncOutputs`).
+      let tagIDs = client.tagIDs * {1.TagID .. monitor.tags.len.TagID}
+      client.tagIDs = tagIDs
+      monitor.addClient(client, tagIDs.len == 0)
+      if client.isFloating:
+        client.x = client.x + monitor.area.x
+        client.y = client.y + monitor.area.y
+        if client.width > 0:
+          client.area = clampFloating(client.area, monitor.usableArea(), client.borderWidth)
   this.unassigned = waiting
   if waiting.len > 0:
     # Nothing else may be going on: have River start another manage sequence.

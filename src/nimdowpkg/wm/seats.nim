@@ -186,6 +186,9 @@ proc syncSeats*(this: WindowManager) =
     if not seat.removed:
       this.syncEscape(seat)
   for seat in gone:
+    if seat.op == prResize and seat.opClient != nil and not seat.opClient.isClosed:
+      # The op ends with the seat (destroyClient clears opClient of destroyed windows).
+      river_window_v1_inform_resize_end(seat.opClient.window)
     seat.destroyBindings()
     if seat.layerSeat != nil:
       river_layer_shell_seat_v1_destroy(seat.layerSeat)
@@ -320,6 +323,12 @@ proc manageSeatOp*(this: WindowManager, seat: Seat) =
       if (seat.opEdges and RIVER_WINDOW_V1_EDGES_RIGHT) != 0: width += seat.opDx
       if (seat.opEdges and RIVER_WINDOW_V1_EDGES_TOP) != 0: height -= seat.opDy
       if (seat.opEdges and RIVER_WINDOW_V1_EDGES_BOTTOM) != 0: height += seat.opDy
+      # Within the client's size hints (0: none), before the left/top edge
+      # positions are derived, so the opposite edge stays put.
+      if client.maxWidth > 0: width = min(width, client.maxWidth)
+      if client.maxHeight > 0: height = min(height, client.maxHeight)
+      if client.minWidth > 0: width = max(width, client.minWidth)
+      if client.minHeight > 0: height = max(height, client.minHeight)
       width = max(width, 1)
       height = max(height, 1)
       var x = start.x

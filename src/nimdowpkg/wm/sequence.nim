@@ -152,6 +152,14 @@ proc applyManageState(this: WindowManager) =
     client.isVisible = false
     client.flushVisibility()
     client.isNew = false
+    # A hidden client cannot be moved/resized; a fullscreen request only
+    # changes the state it gets when shown again (sent by the monitor loop).
+    client.pointerRequest = prNone
+    case client.fullscreenRequest
+    of frEnter: client.isFullscreen = true
+    of frExit: client.isFullscreen = false
+    of frNone: discard
+    client.fullscreenRequest = frNone
 
   # Keyboard focus follows the selected client of the selected monitor.
   let

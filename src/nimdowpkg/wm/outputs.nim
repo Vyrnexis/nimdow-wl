@@ -25,6 +25,11 @@ proc applyStatus(this: WindowManager) =
       if monitor.statusBar != nil:
         monitor.statusBar.wanted.status = statuses[0]
     return
+  # Text before the first marker: for the monitors no marker names.
+  let leading = statuses[0].strip()
+  for monitor in this.monitors.values():
+    if monitor.statusBar != nil:
+      monitor.statusBar.wanted.status = leading
   try:
     for rawStatus in statuses[1 .. statuses.high]:
       let
@@ -36,7 +41,7 @@ proc applyStatus(this: WindowManager) =
       if monitor.statusBar != nil:
         var status = rawStatus
         status.removePrefix(monitorIndexAsStr)
-        monitor.statusBar.wanted.status = status
+        monitor.statusBar.wanted.status = status.strip()
   except ValueError:
     let msg = getCurrentExceptionMsg()
     for monitor in this.monitors.values():
@@ -150,10 +155,14 @@ proc syncOutputs*(this: WindowManager) =
       if output.monitor != nil:
         let monitor = output.monitor
         for client in monitor.clients.items:
-          # Fullscreen is re-requested on the new monitor's output.
-          client.sentFullscreen = false
+          # Fullscreen is re-requested on the new monitor's output (the
+          # window was already informed that it is fullscreen).
           client.sentFullscreenOutput = nil
           client.monitorID = 0
+          if client.isFloating:
+            # Relative to the monitor until `assignUnassigned` re-homes it.
+            client.x = client.x - monitor.area.x
+            client.y = client.y - monitor.area.y
           this.unassigned.add client
         if monitor.statusBar != nil:
           if this.tray != nil:
@@ -177,10 +186,22 @@ proc syncOutputs*(this: WindowManager) =
         monitor = output.monitor
         reserved = output.reservedEdges()
       if output.hasGeometry and monitor.area != output.outputArea:
+        let old = monitor.area
         monitor.area = output.outputArea
         monitor.reserved = reserved
         this.sortedDirty = true
         monitor.updateMonitor()
+        # Floating clients move along with the monitor and stay inside it.
+        let usable = monitor.usableArea()
+        for client in monitor.clients.items:
+          if client.isFloating and client.width > 0:
+            client.area = clampFloating(
+              (
+                client.x + monitor.area.x - old.x, client.y + monitor.area.y - old.y,
+                client.width, client.height
+              ),
+              usable, client.borderWidth
+            )
       elif monitor.reserved != reserved:
         # A layer surface (another bar, ...) was mapped, changed or went away.
         monitor.reserved = reserved

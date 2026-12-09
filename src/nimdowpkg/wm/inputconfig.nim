@@ -186,6 +186,9 @@ proc keymapFailure(data: pointer, self: RiverXkbKeymapV1, msg: cstring) {.cdecl.
   log "River could not create the keymap: " & keymapError & "; keeping its keymap", lvlError
   river_xkb_keymap_v1_destroy(self)
   keymap = nil
+  # The numlock etc. skipped while the keymap was pending.
+  for dev in devices:
+    dev.applyXkb()
 
 var keymapListener = RiverXkbKeymapV1Listener(success: keymapSuccess, failure: keymapFailure)
 

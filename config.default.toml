@@ -91,6 +91,18 @@ exec = [
   barShowIndicator = false
   #barTagPadding = 8 # space on each side of a tag label
   barTransparency = 255 # 0 to 255
+  #barPosition = "top" # or "bottom"
+  # A button at the bar's left that runs a command (e.g. a launcher), showing a PNG icon or a label:
+  #barMenuCommand = "fuzzel"
+  #barMenuIcon = "/usr/share/icons/hicolor/48x48/apps/menu.png"
+  #barMenuLabel = "Menu"
+  # The windows of the shown tags as buttons instead of the focused window's title; a click focuses one:
+  #barWindowList = false
+  #barWindowButtonWidth = 180
+  # Rounded backgrounds: behind the menu and window buttons, and behind the selected tags and the
+  # focused window's button. Unset: none.
+  #barButtonColor = "#3a3c4e"
+  #barActiveColor = "#44475a"
   barFonts = [
     "monospace:size=10:antialias=true",
     "NotoColorEmoji:size=10:antialias=true"

@@ -73,6 +73,9 @@ proc findConfigPath*(): string =
 type WindowTitlePosition* = enum
   wtpLeft, wtpCenter
 
+type BarPosition* = enum
+  bpTop, bpBottom
+
 type
   AccelProfile* = enum
     apAdaptive = "adaptive", apFlat = "flat"
@@ -128,6 +131,19 @@ type
     ## Tray context menus: border color (hex) and minimum width.
     menuBorderColor*: int
     menuWidthMin*: uint
+    ## The screen edge the bar is on.
+    position*: BarPosition
+    ## A button at the bar's left that runs `menuCommand` (none when empty),
+    ## showing the PNG `menuIcon` (or `menuLabel` when there is no icon).
+    menuCommand*, menuIcon*, menuLabel*: string
+    ## The windows of the shown tags as buttons, instead of the focused
+    ## window's title; clicking one focuses it. Each at most `windowButtonWidth`.
+    windowList*: bool
+    windowButtonWidth*: uint
+    ## Rounded backgrounds (hex, -1: none): `buttonColor` behind the menu button
+    ## and the window buttons, `activeColor` behind the selected tags and the
+    ## focused window's button.
+    buttonColor*, activeColor*: int
   ScratchpadSettings* = object
     width*: int
     height*: int
@@ -219,7 +235,12 @@ proc defaultMonitorSettings(): MonitorSettings =
     trayIconSpacing: 4,
     tagPadding: 8,
     menuBorderColor: 0x50fa7b,
-    menuWidthMin: 150
+    menuWidthMin: 150,
+    position: bpTop,
+    menuLabel: "Menu",
+    windowButtonWidth: 180,
+    buttonColor: -1,
+    activeColor: -1
   )
   result.layoutSettings = LayoutSettings(
     gapSize: 12,
@@ -375,7 +396,7 @@ proc populateControlAction(
     else:
       raise newException(Exception, "Invalid key config action: \"" & action & "\" does not exist")
 
-proc runCommand(cmd: string) =
+proc runCommand*(cmd: string) =
   if not spawnShell(cmd):
     log "Failed to start command: " & cmd, lvlWarn
 
@@ -561,6 +582,20 @@ proc populateBarSettings*(this: Config, barSettings: var BarSettings, settingsTa
       barSettings.windowTitlePosition = wtpLeft
     else:
       log "windowTitlePosition needs to be: center, centre, or left!", lvlWarn
+
+  let position = settingsTable.getStr("barPosition")
+  if position.isSome:
+    case position.get.toLowerAscii()
+    of "top": barSettings.position = bpTop
+    of "bottom": barSettings.position = bpBottom
+    else: log "barPosition needs to be: top or bottom!", lvlWarn
+  setIfSome barSettings.menuCommand, settingsTable.getStr("barMenuCommand")
+  setIfSome barSettings.menuIcon, settingsTable.getStr("barMenuIcon")
+  setIfSome barSettings.menuLabel, settingsTable.getStr("barMenuLabel")
+  setIfSome barSettings.windowList, settingsTable.getBool("barWindowList")
+  barSettings.windowButtonWidth.setNum(settingsTable, "barWindowButtonWidth", 40, maxPixels)
+  setIfSome barSettings.buttonColor, settingsTable.getHex("barButtonColor")
+  setIfSome barSettings.activeColor, settingsTable.getHex("barActiveColor")
 
   setIfSome barSettings.bgColor, settingsTable.getHex("barBackgroundColor")
   setIfSome barSettings.fgColor, settingsTable.getHex("barForegroundColor")

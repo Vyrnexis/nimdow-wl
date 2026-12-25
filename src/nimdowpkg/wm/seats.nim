@@ -248,6 +248,8 @@ proc syncSeats*(this: WindowManager) =
 # Status bar clicks
 # ---------------------------------------------------------------------------
 
+proc selectClient*(this: WindowManager, client: Client)
+
 proc handleBarClicks*(this: WindowManager) =
   ## Handles the clicks and scrolls queued by the bars' wl_pointer listeners.
   ## Manage sequence only.
@@ -275,6 +277,17 @@ proc handleBarClicks*(this: WindowManager) =
     let clicked = bar.regionAt(click.x, click.y)
     if clicked.regionID == -1:
       # Nothing was clicked
+      continue
+
+    let (kind, index) = bar.clickKind(clicked.regionID)
+    if kind == ckMenu:
+      if click.button == 1:
+        runCommand(bar.barSettings.menuCommand)
+      continue
+    if kind == ckWindow:
+      let windows = monitor.barWindows
+      if click.button == 1 and index in 0 ..< windows.len:
+        this.selectClient(windows[index])
       continue
 
     if clicked.regionID in 0 ..< bar.tagCount:

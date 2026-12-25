@@ -119,6 +119,19 @@ proc fillRect*[X, Y, W, H: SomeNumber](
   if replace:
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER)
 
+proc fillRounded*(cr: Cairo, color: Color, x, y, w, h: float, radius: float) =
+  ## A filled rectangle with round corners (the radius at most half the height).
+  if w <= 0 or h <= 0:
+    return
+  let r = max(0.0, min(radius, min(w, h) / 2))
+  cr.setSource(color)
+  cairo_new_path(cr)
+  cairo_arc(cr, x + w - r, y + r, r, -PI / 2, 0)
+  cairo_arc(cr, x + w - r, y + h - r, r, 0, PI / 2)
+  cairo_arc(cr, x + r, y + h - r, r, PI / 2, PI)
+  cairo_arc(cr, x + r, y + r, r, PI, 3 * PI / 2)
+  cairo_fill(cr)
+
 proc showLayout*(cr: Cairo, layout: PangoLayout, color: Color, x, y: int) =
   ## Draws the laid out text with its top left corner at x, y.
   cr.setSource(color)

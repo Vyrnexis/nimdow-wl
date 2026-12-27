@@ -29,13 +29,15 @@ keys = [ "Return" ]
 modifiers = [ "super" ]
 
 # --- Media, brightness and screenshot keys (no modifiers) ---
-# whileLocked = true keeps a key working on the lock screen.
+# whileLocked = true keeps a key working on the lock screen, repeat = true runs the
+# command again and again while the key is held.
 [[startProcess]]
 command = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
 description = "Volume up"
 keys = [ "XF86AudioRaiseVolume" ]
 modifiers = []
 whileLocked = true
+repeat = true
 
 [[startProcess]]
 command = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%-"
@@ -43,6 +45,7 @@ description = "Volume down"
 keys = [ "XF86AudioLowerVolume" ]
 modifiers = []
 whileLocked = true
+repeat = true
 
 [[startProcess]]
 command = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
@@ -64,6 +67,7 @@ description = "Brightness up"
 keys = [ "XF86MonBrightnessUp" ]
 modifiers = []
 whileLocked = true
+repeat = true
 
 [[startProcess]]
 command = "brightnessctl set 5%-"
@@ -71,6 +75,7 @@ description = "Brightness down"
 keys = [ "XF86MonBrightnessDown" ]
 modifiers = []
 whileLocked = true
+repeat = true
 
 # Select a region and copy the screenshot to the clipboard
 [[startProcess]]

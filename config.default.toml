@@ -3,7 +3,8 @@
 # app_id. Matching is exact and case-sensitive; a leading and/or trailing * matches a
 # suffix, prefix or substring ("*term", "foot*", "*foo*"). An empty or missing field
 # matches everything.
-# Keys: class, instance, title (match), monitor (1 = first), tags (list of 1-9),
+# Keys: class, instance, title (match), monitor (1 = first, or an output name such as
+#       "DP-1"), tags (list of 1-9),
 #       state ("normal", "floating", "fullscreen"),
 #       x, y, width, height (pixels; only with state = "floating". x and y are relative
 #       to the output's top-left corner and clamped into the usable area; without
@@ -54,6 +55,9 @@ modifiers = [ "super" ]
 # keys = [ "XF86AudioMute" ]
 # modifiers = []
 # whileLocked = true
+# With repeat = true the command runs again and again while the key is held (for volume
+# or brightness steps). [controls] take repeat too: it is on by default for the master
+# width and for moving and resizing floating windows.
 
 # The status text on the bar is set with `nimdow-wl --status "text"`, e.g. from a script:
 #   while true; do nimdow-wl --status "$(date +%H:%M)"; sleep 30; done
@@ -109,6 +113,8 @@ exec = [
   hotkeyOverlayAtStartup = false
   loggingEnabled = false
   reverseTagScrolling = false
+  # Focus a window when the pointer moves onto it.
+  focusFollowsMouse = false
   # The modifier held for moving and resizing windows with the mouse.
   # Valid names (also used in "modifiers" lists): "control", "shift", "alt", "super",
   # "mod1", "mod3", "mod4", "mod5". alt is mod1 and super is mod4.

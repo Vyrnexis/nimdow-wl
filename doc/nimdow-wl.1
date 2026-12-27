@@ -6,6 +6,7 @@ nimdow-wl \- a dynamic tiling window manager for the River Wayland compositor
 .B river \-c nimdow-wl
 .br
 .B nimdow-wl
+.RB [ \-h ]
 .RB [ \-v ]
 .RB [ \-c
 .IR FILE ]
@@ -37,8 +38,8 @@ also acts as a cli client,
 which talks to a running nimdow-wl process via a UNIX socket.
 All window manager controls are available via the IPC and cli client.
 The UNIX socket is created at
-.B $XDG_RUNTIME_DIR/nimdow-wl/ipc-socket.%p
-where %p is the PID of nimdow-wl
+.B $XDG_RUNTIME_DIR/nimdow-wl/ipc-socket.%p.%d
+where %p is the PID of nimdow-wl and %d its WAYLAND_DISPLAY
 (\fB/tmp\fR is used if XDG_RUNTIME_DIR is not set).
 .
 .PP
@@ -138,6 +139,9 @@ and pulls in
 .BR xdg-desktop-autostart.target ,
 so XDG autostart entries are run.
 The target is stopped again when nimdow-wl exits.
+Without a systemd user manager only D-Bus gets the environment, and
+.BR dex (1)
+runs the autostart entries if it is installed.
 Set
 .B NIMDOW_NO_SESSION=1
 to skip all of this, for example when running nested or in tests.
@@ -145,6 +149,9 @@ to skip all of this, for example when running nested or in tests.
 .SH OPTIONS
 .
 .SS "Generic Commands"
+.TP
+.BR \-h ", " \-\-help \fR
+Lists the options and controls.
 .TP
 .BR \-v ", " \-\-version \fR
 Prints the version information.
@@ -164,22 +171,25 @@ See
 for colours and click actions.
 .TP
 .BR \-\-dumpState " [" \fIFILE\fR ]
-Makes the running instance write its state (monitors, tags, windows, bar, menus) as JSON.
+Prints the state of the running instance (monitors, tags, windows, bar, menus) as JSON,
+or writes it to a file.
 Meant for debugging, bug reports and tests.
 .
 .SS "IPC Commands"
 Every window manager control of the
 .B [controls]
 table is also a command line option.
-The dashes are optional and the case is ignored:
+Dashes are optional and the case is ignored:
 .B nimdow-wl \-\-toggle\-floating
 is the same as
 .BR "nimdow-wl togglefloating" .
 Commands that take a tag number are used as
 .BR "nimdow-wl gototag 3" .
 Everything after the command is taken literally, so a value may start with a dash.
-The client exits with status 1 when no running instance accepted the command
-or the command is unknown, and with 0 when it was sent.
+The client waits for the running instance to answer.
+It exits with status 0 when the command succeeded. It prints the reason and exits with status 1
+when the command failed or is unknown, or when no running instance was found.
+It talks to the instance of its own WAYLAND_DISPLAY, if that is set.
 .
 .TP
 .BR --reload-config
@@ -313,7 +323,7 @@ Moves the selected window to the scratchpad.
 Brings back the window most recently added to the scratchpad.
 .
 .TP
-.BR --toggle-statusbar
+.BR --toggle-status-bar
 Hides or shows the status bar on the selected monitor.
 .
 .TP
@@ -405,7 +415,11 @@ as
 tables with
 .B keys
 and
-.BR modifiers .
+.BR modifiers ,
+and optionally
+.B repeat
+(run again and again while the key is held; the default is true for the master width and for
+moving and resizing floating windows).
 Modifiers: control, shift, alt (mod1), super (mod4), mod3, mod5.
 .TP
 .B [[startProcess]]
@@ -418,7 +432,9 @@ and
 .B description
 (shown in the key bindings overlay),
 .B whileLocked
-(stay active while the session is locked) and
+(stay active while the session is locked),
+.B repeat
+(run again and again while the key is held) and
 .B clickRegion
 (see above).
 .TP
@@ -438,7 +454,7 @@ A rule needs at least one of
 a rule without any is skipped, and unknown keys are logged.
 Effects:
 .B monitor
-(1 is the first),
+(1 is the first, or an output name such as "DP-1"),
 .B tags
 and
 .BR state " (normal, floating, fullscreen)."
@@ -451,7 +467,8 @@ For floating windows
 is a list of shell commands run at startup.
 .TP
 .B [monitors]
-Tag names and the master window count and width per monitor and tag.
+Tag names and the master window count and width per monitor
+(default, a number from 1 or an output name) and tag.
 .TP
 .B [input.keyboard], [input.touchpad], [input.mouse]
 Input device settings, see above.
@@ -466,6 +483,8 @@ in
 .B $XDG_CONFIG_DIRS
 (default
 .BR /etc/xdg ,
+on FreeBSD first
+.BR /usr/local/etc/xdg ;
 installed by the nimdow-wl-desktop-git package) or else the built-in default is
 copied there at startup, and then used. An existing file is never overwritten.
 .TP
@@ -475,7 +494,7 @@ The system-wide default configuration of the desktop package.
 .B /usr/share/nimdow-wl/config.default.toml
 Reference copy of the built-in default configuration.
 .TP
-.B $XDG_RUNTIME_DIR/nimdow-wl/ipc-socket.PID
+.B $XDG_RUNTIME_DIR/nimdow-wl/ipc-socket.PID.WAYLAND_DISPLAY
 The IPC socket.
 .TP
 .B /usr/lib/systemd/user/nimdow-wl-session.target
@@ -487,6 +506,12 @@ The systemd user target started with the session.
 If set to a non-empty value, nimdow-wl does not touch the systemd user session
 (no environment import, no
 .BR nimdow-wl-session.target ).
+.TP
+.B NIMDOW_NO_RESTART
+If set, nimdow-wl does not restart itself after a crash.
+.TP
+.B WAYLAND_DISPLAY
+The display to run on, and for the cli client the instance to talk to.
 .TP
 .B XDG_RUNTIME_DIR
 Directory of the IPC socket.

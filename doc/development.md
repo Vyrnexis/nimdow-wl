@@ -24,6 +24,17 @@ current Wayland session, using `config.default.toml`.
 Set `NIMDOW_NO_SESSION=1` to skip the systemd/D-Bus session setup. The nested runs and the end-to-end tests do this,
 so they do not touch your real user session.
 
+## Build options
+
+| Option | Effect |
+| --- | --- |
+| `-d:noTray` | no system tray, and no D-Bus library needed |
+| `-d:useBasu` | [basu](https://sr.ht/~emersion/basu/) instead of libsystemd (the default on FreeBSD) |
+
+`nim c --os:freebsd --compileOnly src/nimdow.nim` checks the FreeBSD code paths from Linux.
+
+nimdow-wl restarts itself after a crash. Set `NIMDOW_NO_RESTART=1` to get a core dump or to debug it instead.
+
 ## End-to-end tests
 
 ```sh
@@ -35,6 +46,7 @@ Runs nimdow-wl in a nested River with `tests/e2e/config.toml`. It needs `river`,
 
 - Input is injected through the virtual keyboard and pointer protocols by `bin/nimdowinput` (built by `-b` or on
   first use).
+- The `outputReturn` scenario turns an output off and on. It needs `wlr-randr` and is skipped without it.
 - Results are asserted through `nimdow-wl --dumpState`.
 - The nested River runs in a private D-Bus session with `tests/e2e/fake_sni.py` as fake tray items.
 - Screenshots, logs and `results.txt` go to the output directory (default `./e2e-out`).

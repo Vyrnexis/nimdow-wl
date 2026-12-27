@@ -2,9 +2,16 @@
 
 [Back to README](../README.md)
 
+The keys below are those of `config.default.toml`. The desktop package differs in a few: Super+Q closes a window, Super+D
+starts the launcher and Super+Enter kitty.
+
 Controls are bound to keys in the `[controls]` table of `config.default.toml`. The default modifier is Super. Press
 Super+/ to show the bindings of the loaded config. Every control can also be run from the command line, see
 [Command line](command-line.md).
+
+A control can have `repeat = true` (or `false`) next to `keys` and `modifiers`: it then runs again and again while the
+key is held, at the keyboard's repeat rate. It is on by default for `increaseMasterWidth`, `decreaseMasterWidth` and
+the controls that move and resize floating windows.
 
 Controls marked with a number take a tag from 1 to 9. On the keyboard the number is the key; on the command line it
 is the argument, e.g. `nimdow-wl gototag 3`.
@@ -92,7 +99,8 @@ Programs are started by `[[startProcess]]` entries, not by controls. The default
 ## Media & hardware
 
 There are no default bindings. Bind keys such as `XF86AudioRaiseVolume` or `XF86MonBrightnessUp` to a
-`[[startProcess]]` command, with `whileLocked = true` if they should work on the lock screen. See
+`[[startProcess]]` command, with `whileLocked = true` if they should work on the lock screen and `repeat = true` to repeat
+while held. See
 [Configuration](configuration.md).
 
 ## Session

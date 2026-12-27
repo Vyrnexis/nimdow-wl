@@ -10,35 +10,28 @@ nimdow-wl keeps nimdow's layout, controls and config format, but some things wor
 - No XEmbed tray: use the StatusNotifierItem tray.
 - Quitting is the `exitSession` control instead of a `pkill nimdow` key binding.
 - Default programs are Wayland ones (`fuzzel`, `alacritty`) instead of `dmenu_run` and `st`.
+- `[monitors]` can use output names, and an output that is plugged in again gets its windows back.
 - No urgency hints. The Java window-manager workarounds from the X11 README do not apply.
 
 ## App rules
 
-App rules are evaluated when a window is first placed. A window without an `app_id` (or without a title, if a rule
-matches on titles) is held back for one manage sequence; if the title arrives or changes within 500 ms, the rules are
-evaluated again and apply tags and floating/fullscreen state, but never the monitor.
+`class` and `instance` are both compared with the window's `app_id`, as Wayland has only one of them. Most programs report
+their title late, so the rules are evaluated when a window is placed and, if its title arrives or changes within 500 ms,
+once more. See [App rules](configuration.md#app-rules).
 
 ## Floating windows
 
-- Floating windows (rules, scratchpad, dialogs) are placed and clamped inside the usable area: the output minus
-  layer-shell exclusive zones and the bar. Auto-floated windows are centered at their own size.
-- Toggling a tiled window to floating (Super+Space) centers it at `floatingWidth` x `floatingHeight` percent
-  (default `50` x `50`, 10 to 100) of the usable area the first time, and restores its last floating geometry
-  afterwards (Super+drag included). A new floating window larger than the usable area is shrunk to those
-  percentages.
-- Floating windows can be moved and resized from the keyboard. These do nothing on tiled windows:
-
-  | Keys | Control |
-  | --- | --- |
-  | Super+Ctrl+H/J/K/L | `moveFloatingLeft/Down/Up/Right` |
-  | Super+Ctrl+Shift+H/J/K/L | `resizeFloatingNarrower/Taller/Shorter/Wider` |
-  | Super+C | `centerFloating` |
-
-  `floatingStep` (default `40`) is the pixels per step; windows keep at least 50 px size and 50 px on screen.
+- Floating windows stay inside the usable area: the screen without the bar and the space other layer-shell programs
+  reserve.
+- A tiled window made floating (Super+Space) is centered at `floatingWidth` x `floatingHeight` percent of that area the
+  first time, and returns to its last floating position afterwards.
+- They can be moved, resized and centered with keys, see [Controls](controls.md#floating).
 
 ## New settings
 
-- `floatingWidth`, `floatingHeight`, `floatingStep` (see above).
-- `barTagPadding`: space on each side of a tag label, default `8`.
-- The tray and menu settings (see [Status bar and tray](status-bar.md#system-tray)).
-- The `[input.*]` tables (see [Configuration](configuration.md#input-devices)).
+`focusFollowsMouse`, `floatingWidth`, `floatingHeight`, `floatingStep`, `barTagPadding`, `lockCommand`,
+`hotkeyOverlayAtStartup`, the tray and menu settings and the `[input.*]` tables. All are listed in
+[Configuration](configuration.md).
+
+An X11 config file works as a start: unknown settings are ignored. Copy it to `~/.config/nimdow-wl/config.toml`, replace
+the X11 programs in it, and run `nimdow-wl --reload-config` to see what is left to fix.

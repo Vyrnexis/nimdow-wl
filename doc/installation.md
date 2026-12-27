@@ -45,6 +45,32 @@ Then install the files, as `packaging/arch/PKGBUILD` does:
 | `systemd/nimdow-wl-portals.conf` | `/usr/share/xdg-desktop-portal/nimdow-wl-portals.conf` |
 | `doc/nimdow-wl.1` | `/usr/share/man/man1/nimdow-wl.1` |
 
+## FreeBSD
+
+nimdow-wl builds on FreeBSD 14 and newer. This port is new: it is compiled and unit tested on FreeBSD, but has seen
+little use in a real session, so please report problems.
+
+```sh
+pkg install nim git pkgconf wayland libxkbcommon cairo pango librsvg2 basu river
+nimble install -d
+nimble release
+```
+
+- The tray talks D-Bus through [basu](https://sr.ht/~emersion/basu/), which has the sd-bus API without systemd.
+  Without basu, build with `nim c -d:release -d:noTray -o:bin/nimdow-wl src/nimdow.nim`, which leaves the tray out.
+- Install the files of the table above below `/usr/local`, except for the two in `systemd/`. The system config
+  is searched in `/usr/local/etc/xdg` and `/etc/xdg`.
+- River needs a seat (`seatd` or `consolekit2`) and `XDG_RUNTIME_DIR`. For the tray, start it in a D-Bus session:
+  `dbus-run-session river -c nimdow-wl`.
+- The desktop package's programs for sound and brightness (`wpctl`, `brightnessctl`) are Linux ones: bind
+  `mixer` and `backlight` instead.
+
+## Without systemd
+
+nimdow-wl does not need systemd. Without a systemd user manager it exports the display environment to D-Bus only,
+and runs `~/.config/autostart` through [dex](https://github.com/jceb/dex) if that is installed. The `[autostart]`
+table of the config always works. On Linux without libsystemd, build with `-d:useBasu` (basu instead) or `-d:noTray`.
+
 ## Starting a session
 
 River is the compositor and nimdow-wl is its window manager. River needs a window manager to be useful, and
@@ -57,8 +83,12 @@ River is the compositor and nimdow-wl is its window manager. River needs a windo
 On startup nimdow-wl exports the display environment to D-Bus and the systemd user manager and starts
 `nimdow-wl-session.target`. That target binds `graphical-session.target` and pulls in
 `xdg-desktop-autostart.target`, so `~/.config/autostart` entries run. The target is stopped when nimdow-wl exits.
+(Without systemd see [above](#without-systemd).)
 
 ## Exiting
 
 The `exitSession` control (default Ctrl+Alt+Delete) exits River and nimdow-wl. Killing nimdow-wl alone leaves River
-running.
+running. Programs started from `[autostart]` are ended with the session.
+
+If nimdow-wl crashes it restarts by itself: the windows stay open and are placed again, on the viewed tag. After
+several crashes in a row it gives up.

@@ -1,0 +1,39 @@
+# Changelog
+
+## Unreleased
+
+### Added
+
+- nimdow-wl restarts itself after a crash and picks up the open windows. `NIMDOW_NO_RESTART=1` turns this off.
+- Problems in the config are shown in a panel after a start or reload, and printed by `nimdow-wl --reload-config`.
+- Monitors can be named in `[monitors.DP-1.tags]` and in app rules (`monitor = "DP-1"`).
+- An output that returns gets its windows, viewed tags and layout back.
+- `repeat = true` runs a control or program again and again while its key is held. It is on by default for the master
+  width and for moving and resizing floating windows.
+- `focusFollowsMouse` in `[settings]`.
+- `nimdow-wl --help`. Commands report errors and their exit status, and `--dumpState` without a file prints the state.
+- Tray menus taller than the screen scroll. Long labels and tooltips are cut off with an ellipsis.
+- FreeBSD port, and support for systems without systemd. Build options `-d:noTray` and `-d:useBasu`.
+- Documentation: getting started, troubleshooting and a reference of all settings.
+
+### Changed
+
+- Programs from `[autostart]` are ended when the session ends.
+- The command line client talks to the instance of its own `WAYLAND_DISPLAY`.
+- Warnings and errors go to standard error.
+- Unknown keys in the `[input.*]` tables and a `*` in the middle of an app rule pattern are reported.
+
+### Fixed
+
+- nimdow-wl froze at startup when another program with a tray (e.g. waybar) was already showing icons.
+- A very large monitor index in the status text crashed nimdow-wl.
+- Control names with dashes, such as `--toggle-floating`, did not work.
+- `clickRegion = 0` (the window title) was rejected.
+- A floating window moved to a smaller monitor could end up outside of it.
+- A tray icon vanished when its program released an unrelated D-Bus name.
+- Text such as `CPU < 50%` was cut off in tooltips.
+- Oversized values from D-Bus, icon themes and the config (`nan`) could raise errors.
+
+## 0.8.0 (2026-12-09)
+
+First release under the name nimdow-wl. See the git history for the changes before it.

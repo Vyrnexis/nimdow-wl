@@ -13,7 +13,23 @@ nimdow-wl has no built-in clock or system info; a script sets the text with `nim
 while true; do nimdow-wl --status "$(date +%H:%M)"; sleep 30; done
 ```
 
-Put that loop in `[autostart] exec` in the config. The desktop package already feeds the bar through
+Put that loop into `[autostart]`, or a script for more. This one shows the load in green, and the time:
+
+```sh
+#!/bin/sh
+while true; do
+  load=$(cut -d ' ' -f 1 /proc/loadavg)
+  nimdow-wl --status "$(printf '\033[32m%s\033[0m  \037  %s' "$load" "$(date '+%a %H:%M')")"
+  sleep 10
+done
+```
+
+The text goes to the bars of all monitors. For a text per monitor, put `NIMDOW_MONITOR_INDEX=N ` before each part, where 0 is
+the first monitor. Text before the first marker is for the monitors that have no part of their own:
+
+```sh
+nimdow-wl --status "$(date +%H:%M) NIMDOW_MONITOR_INDEX=0 main screen, $(date +%c)"
+``` The desktop package already feeds the bar through
 `nimdow-wl-status`, configured in `~/.config/nimdow-wl/status.toml`.
 
 ### Colours and fonts
@@ -42,6 +58,18 @@ A `[[startProcess]]` with `clickRegion = N` (and no `keys`) runs its command whe
 - region 0 is the window title;
 - regions 1, 2, ... are the status segments, left to right;
 - tags are not regions.
+
+For example, a click on the clock opens a calendar, and scrolling over the volume changes it:
+
+```toml
+[[startProcess]]
+command = "gnome-calendar"
+clickRegion = 2
+
+[[startProcess]]
+command = "case %7 in 4) pamixer -i 5 ;; 5) pamixer -d 5 ;; esac"
+clickRegion = 1
+```
 
 The command can use these placeholders:
 
@@ -73,7 +101,8 @@ nimdow-wl acts as a host only and takes over the name if the other watcher goes 
 Items with status `Passive` are hidden.
 
 **Menus** (`com.canonical.dbusmenu`) support submenus, check/radio marks, icons and keyboard navigation: Up/Down,
-Right/Enter/Space to open, Left to go back, Escape to close.
+Right/Enter/Space to open, Left to go back, Escape to close. A menu taller than the screen scrolls with the wheel or the
+keys.
 
 **Icons** are looked up in this order:
 
@@ -83,6 +112,8 @@ Right/Enter/Space to open, Left to go back, Escape to close.
 3. hicolor and `/usr/share/pixmaps`;
 4. the item's pixmap;
 5. a placeholder letter.
+
+The library for D-Bus can be left out, see [Build options](development.md#build-options); there is no tray then.
 
 **Settings** in `[settings]`: `trayEnabled`, `trayMonitor` (`1` = first monitor, `0` = follow the selected one),
 `trayIconPadding`, `trayIconSpacing`, `trayIconTheme`, `menuBorderColor`, `menuWidthMin`. The icon size is

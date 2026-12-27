@@ -2,46 +2,190 @@
 
 [Back to README](../README.md)
 
-`config.default.toml` documents every setting with comments, and `man nimdow-wl` lists them too. This page explains
-where the config lives and the parts that need more than a one-line comment.
-
 - [Config file](#config-file)
+- [Settings](#settings)
+- [Key bindings and programs](#key-bindings-and-programs)
+- [Monitors and tags](#monitors-and-tags)
 - [App rules](#app-rules)
 - [Input devices](#input-devices)
 - [Screen lock](#screen-lock)
 - [Key bindings overlay](#key-bindings-overlay)
 - [Other programs](#other-programs)
 
-The status bar and system tray have their own page: [Status bar and tray](status-bar.md).
+`config.default.toml` (installed to `/usr/share/nimdow-wl/`) is a complete file with comments to copy from.
 
 ## Config file
 
-nimdow-wl searches for a config file in this order:
+nimdow-wl uses the first of these:
 
-1. `${XDG_CONFIG_HOME:-~/.config}/nimdow-wl/config.toml`
-2. the first `nimdow-wl/config.toml` in `${XDG_CONFIG_DIRS:-/etc/xdg}` (installed by `nimdow-wl-desktop-git`)
-3. the built-in copy of `config.default.toml`
+1. the file given with `nimdow-wl --config FILE`
+2. `~/.config/nimdow-wl/config.toml` (or below `$XDG_CONFIG_HOME`)
+3. `nimdow-wl/config.toml` in one of `$XDG_CONFIG_DIRS`: `/etc/xdg` by default, on FreeBSD `/usr/local/etc/xdg` first
+4. the built-in copy of `config.default.toml`
 
-If the user config does not exist at startup, the file chosen by 2 or 3 is copied to the user path (an existing
-file is never overwritten) and loaded. If the copy fails (e.g. a read-only home) the source is used as is.
-`/usr/share/nimdow-wl/config.default.toml` is a reference copy.
+If your own file (2) does not exist yet, 3 or 4 is copied there at startup. An existing file is never overwritten.
 
-The default modifier is Super. Reload the config with Super+Shift+R. Use `nimdow-wl --config ./other.toml` to
-start with another file; if that file is missing or has a syntax error, nimdow-wl exits with an error instead of
-falling back to the default config.
+**Reloading.** Super+Shift+R or `nimdow-wl --reload-config` applies a changed file; it is not watched. A file with a
+syntax error, or without any key binding, is not applied and the running config stays. Master counts and widths you
+changed with keys are kept, unless their configured value changed.
 
-**Invalid values.** A value of the wrong type or out of range is logged and the default is used; numbers above a
-sane limit (e.g. 1000 px for gaps and borders, 500 px for `barHeight`) are clamped. Colours are six hex digits, with
-or without a leading `#` (`"#ff8000"`); other forms such as `"#fff"` are rejected. Monitor tables use plain
-numbers from 1 (`[monitors.2]`, not `[monitors.02]`).
+**Mistakes.** Problems are listed in a panel after a start or reload. Escape or a click closes it. A value of the wrong
+type or out of range is ignored in favour of the default, a number that is too high is lowered to the limit, and the rest
+of the file still applies. With `--config FILE`, a missing or broken file is an error and nimdow-wl exits.
 
-**Reload.** A reload keeps the running config if the file has a syntax error, if `[controls]` is not a table, or if
-it would leave no key bindings. Master counts and widths changed with key bindings are kept unless their configured
-value changed.
+## Settings
+
+All of these go into the `[settings]` table. Sizes are in logical pixels. Colours are six hex digits with or without `#`:
+`"#ff8000"`, but not `"#f80"`.
+
+**Windows and layout**
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `borderWidth` | `1` | Width of the window borders |
+| `borderColorFocused` | `"#50fa7b"` | Border of the focused window |
+| `borderColorUnfocused` | `"#282a36"` | Border of the other windows |
+| `gapSize` | `12` | Space between tiled windows |
+| `outerGap` | `0` | Space between the windows and the screen edge |
+| `resizeStep` | `10` | Pixels per step of `increaseMasterWidth` and `decreaseMasterWidth` |
+| `floatingWidth`, `floatingHeight` | `50` | Size of a tiled window made floating, in percent of the usable area (10 to 100) |
+| `floatingStep` | `40` | Pixels per step when moving or resizing a floating window with keys |
+| `scratchpadWidth`, `scratchpadHeight` | `500`, `300` | Size of a window from the scratchpad |
+
+**Focus and mouse**
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `focusFollowsMouse` | `false` | Moving the pointer onto a window focuses it. A window that opens under a resting pointer waits for it to move. |
+| `modKey` | `"super"` | Modifier held to move and resize windows with the mouse |
+| `reverseTagScrolling` | `false` | Reverses the direction when scrolling over the tags of the bar |
+
+**Bar** (see [Status bar and tray](status-bar.md))
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `barHeight` | `20` | Height, at most 500 |
+| `barFonts` | monospace, Noto Color Emoji | List of fonts, e.g. `"monospace:size=10"`; also `pixelsize=`, `bold`, `italic` |
+| `barForegroundColor` | `"#f8f8f2"` | Text |
+| `barBackgroundColor` | `"#282a36"` | Background |
+| `barTransparency` | `255` | Opacity of the background, from 0 (transparent) to 255 |
+| `barSelectionColor` | `"#50fa7b"` | Viewed tags |
+| `barHasWindowsColor` | `"#f5e0dc"` | Tags with windows (the foreground colour if not set) |
+| `barShowIndicator` | `false` | Marks tags that have windows |
+| `barTagPadding` | `8` | Space on each side of a tag's label |
+| `windowTitlePosition` | `"center"` | `"center"` or `"left"` |
+
+**Tray**
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `trayEnabled` | `true` | Show the tray |
+| `trayMonitor` | `1` | Monitor whose bar has the tray; `0` follows the selected monitor |
+| `trayIconPadding` | `2` | Space above and below an icon: its size is `barHeight - 2 * trayIconPadding` |
+| `trayIconSpacing` | `4` | Space between icons |
+| `trayIconTheme` | that of GTK | Icon theme, e.g. `"Adwaita"` |
+| `menuBorderColor` | `barSelectionColor` | Border of menus and the key bindings overlay |
+| `menuWidthMin` | `150` | Smallest width of a menu |
+
+**Other**
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `lockCommand` | `"swaylock -f -c 282828"` | What the `lockSession` control runs, see [Screen lock](#screen-lock) |
+| `hotkeyOverlayAtStartup` | `false` | Open the [key bindings overlay](#key-bindings-overlay) at the start |
+| `loggingEnabled` | `false` | Write a detailed log to `~/.nimdow-wl.log` |
+
+## Key bindings and programs
+
+A `[controls.NAME]` table binds a control of nimdow-wl. [Controls](controls.md) lists them all.
+
+```toml
+[controls.toggleFullscreen]
+keys = [ "f" ]
+modifiers = [ "super" ]
+```
+
+A `[[startProcess]]` entry runs a command with `sh -c`:
+
+```toml
+[[startProcess]]
+command = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
+description = "Volume up"
+keys = [ "XF86AudioRaiseVolume" ]
+modifiers = []
+whileLocked = true
+repeat = true
+```
+
+| Key | For | Meaning |
+| --- | --- | --- |
+| `keys` | both | One or more xkb key names, as shown by `wev`. Case does not matter. |
+| `modifiers` | both | `super` (or `mod4`), `alt` (`mod1`), `shift`, `control`, `mod3`, `mod5`; `[]` for none |
+| `repeat` | both | Run again and again while the key is held, at the keyboard's repeat rate. On by default for the master width and for moving and resizing floating windows. |
+| `description` | program | Shown in the key bindings overlay instead of the command |
+| `whileLocked` | program | Also works while the session is locked |
+| `clickRegion` | program | Runs on a click on the bar instead of a key, see [Click regions](status-bar.md#click-regions) |
+
+**Autostart.** The commands in `[autostart]` run once when nimdow-wl starts, and are ended when you log out. Desktop files in
+`~/.config/autostart` are run too, see [Starting a session](installation.md#starting-a-session).
+
+```toml
+[autostart]
+exec = [
+  "mako",
+  "swaybg -i ~/wallpaper.jpg -m fill",
+]
+```
+
+## Monitors and tags
+
+Each monitor has nine tags. Their labels and layout are set for all monitors, for one by its position (1 is the first from
+the left), or for one by the name of its output:
+
+```toml
+[monitors.default.tags]
+1.displayString = "web"
+2.displayString = "code"
+all.defaultMasterWidthPercentage = 60
+
+[monitors.2.tags]
+all.numMasterWindows = 2
+
+[monitors.DP-1.tags]
+1.displayString = "main"
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `displayString` | the number | Label on the bar |
+| `numMasterWindows` | `1` | Windows in the master area |
+| `defaultMasterWidthPercentage` | `50` | Width of the master area (10 to 90) |
+
+`all` stands for every tag of the monitor. A monitor starts from `default` and adds its own settings; settings by name
+win over those by position. `nimdow-wl --dumpState | jq '.monitors[].name'` prints the names.
+
+**Unplugging.** When an output goes, its windows move to another monitor. When it returns, it gets its windows, viewed
+tags and layout back. Windows you moved to another monitor yourself stay there.
 
 ## App rules
 
-A `[[appRule]]` sets the tags, monitor and state of matching windows.
+A `[[appRule]]` sets the tags, monitor and state of matching windows:
+
+```toml
+[[appRule]]
+class = "firefox"
+title = "Picture-in-Picture"
+state = "floating"
+width = 640
+height = 360
+
+[[appRule]]
+class = "discord"
+monitor = "DP-2"
+tags = [ 9 ]
+```
+
+`nimdow-wl --dumpState | jq '.monitors[].clients[] | {app_id, title}'` shows what to match.
 
 **Matching.** A rule applies to a window when its `class`, `instance` and `title` all match; the first matching
 rule wins. `class` and `instance` are both compared with the window's `app_id`.
@@ -56,7 +200,7 @@ rule wins. `class` and `instance` are both compared with the window's `app_id`.
 
 | Key | Meaning |
 | --- | --- |
-| `monitor` | Output to open on (1 = first) |
+| `monitor` | Output to open on: a number (1 = first) or a name (`"DP-1"`) |
 | `tags` | Tags to put the window on |
 | `state` | `normal`, `floating` or `fullscreen` |
 | `x`, `y`, `width`, `height` | With `state = "floating"`: position and size in pixels. `x`/`y` are relative to the output's top-left corner and kept inside the usable area; without them the window is centered. |

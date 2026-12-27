@@ -45,7 +45,7 @@ jobs:
             # There is no nimble package: the dependencies are passed by path.
             git clone -q --depth 1 -b v0.7.2 https://github.com/NimParsers/parsetoml deps/parsetoml
             git clone -q --depth 1 https://github.com/avahe-kellenberger/nimtest deps/nimtest
-            nim="nim c --hints:off --path:$PWD/deps/parsetoml/src --path:$PWD/deps/nimtest"
+            nim="nim c --hints:off --path:$PWD/deps/parsetoml/src --path:$PWD/deps/nimtest/src"
             $nim -o:bin/nimdow-wl src/nimdow.nim
             $nim -d:noTray -o:bin/nimdow-wl-notray src/nimdow.nim
             ./bin/nimdow-wl --version

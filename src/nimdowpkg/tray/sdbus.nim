@@ -93,11 +93,12 @@ proc nimdow_watcher_install*(bus: SdBus, slot: ptr SdBusSlot,
     userdata: pointer): cint {.importc, cdecl.}
 
 # --- typed readers and iteration ---
+# (sd_bus_message_read returns 0 at the end of an array.)
 
 proc readStr*(m: SdBusMessage, dest: var string): bool =
   ## Reads a string ("s"); `dest` is only set when that worked.
   var s: cstring
-  result = sd_bus_message_read(m, "s", addr s) >= 0
+  result = sd_bus_message_read(m, "s", addr s) > 0
   if result:
     dest = toStr(s)
 
@@ -108,18 +109,18 @@ proc readStr*(m: SdBusMessage): string =
 proc readPath*(m: SdBusMessage): string =
   ## An object path ("o"), "" when it cannot be read.
   var s: cstring
-  if sd_bus_message_read(m, "o", addr s) >= 0:
+  if sd_bus_message_read(m, "o", addr s) > 0:
     result = toStr(s)
 
 proc readBool*(m: SdBusMessage, default: bool): bool =
   ## A boolean ("b"), `default` when it cannot be read.
   var b: cint
-  if sd_bus_message_read(m, "b", addr b) >= 0: b != 0 else: default
+  if sd_bus_message_read(m, "b", addr b) > 0: b != 0 else: default
 
 proc readInt32*(m: SdBusMessage, default: int32): int32 =
   ## A 32-bit integer ("i"), `default` when it cannot be read.
   var i: cint
-  if sd_bus_message_read(m, "i", addr i) >= 0: i.int32 else: default
+  if sd_bus_message_read(m, "i", addr i) > 0: i.int32 else: default
 
 iterator dictEntries*(m: SdBusMessage, failed: var bool): (string, string) =
   ## Walks an `a{sv}`: yields each key and the signature of its value, with

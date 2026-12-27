@@ -185,7 +185,7 @@ Status programs for i3bar and swaybar work too, see [Status text](status-bar.md#
 
 ## Monitors and tags
 
-Each monitor has nine tags. Their labels and layout are set for all monitors, for one by its position (1 is the first from
+Each monitor has nine tags (fewer if built with `-d:tagCount=N`). Their labels and layout are set for all monitors, for one by its position (1 is the first from
 the left), or for one by the name of its output:
 
 ```toml

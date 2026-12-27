@@ -29,6 +29,7 @@ so they do not touch your real user session.
 | Option | Effect |
 | --- | --- |
 | `-d:noTray` | no system tray, and no D-Bus library needed |
+| `-d:tagCount=4` | tags per monitor, 1 to 9 (default 9); the default config still binds keys 1 to 9, and a key past the last tag does nothing |
 | `-d:useBasu` | [basu](https://sr.ht/~emersion/basu/) instead of libsystemd (the default on FreeBSD) |
 
 `nim c --os:freebsd --compileOnly src/nimdow.nim` checks the FreeBSD code paths from Linux.

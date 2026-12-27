@@ -41,6 +41,7 @@ jobs:
           run: |
             set -e
             git config --global --add safe.directory "$PWD"
+            export PATH="/usr/local/nim/bin:$PATH"
             # There is no nimble package: the dependencies are passed by path.
             git clone -q --depth 1 -b v0.7.2 https://github.com/NimParsers/parsetoml deps/parsetoml
             git clone -q --depth 1 https://github.com/avahe-kellenberger/nimtest deps/nimtest

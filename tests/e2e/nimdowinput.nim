@@ -3,7 +3,7 @@
 ## tests/e2e/run.sh).
 ##
 ##   nimdowinput key super+shift+1
-##   nimdowinput hold Down 1500      (key down, wait, key up: lets clients repeat)
+##   nimdowinput hold super+l 1500   (key down, wait, key up: lets clients repeat)
 ##   nimdowinput type "hello"
 ##   nimdowinput move X Y            (absolute, in output coordinates)
 ##   nimdowinput click left|right|middle
@@ -174,25 +174,19 @@ proc releaseMods(names: seq[string]) =
   for i in countdown(names.high, 0):
     sendKey(modKeyCode(names[i]), false)
 
-proc tapKey(spec: string) =
+proc pressKey(spec: string, ms: int) =
+  ## The key stays down for `ms` (clients implement the key repeat themselves).
   var parts = spec.split('+')
   let key = keyFor(parts.pop())
   for i in 0 ..< parts.len: parts[i] = parts[i].toLowerAscii
   if key.level > 0 and "shift" notin parts: parts.add "shift"
   discard pressMods(parts)
   sendKey(key.code, true)
-  sleep(20)
+  sleep(ms)
   sendKey(key.code, false)
   releaseMods(parts)
   settle(60)
 
-proc holdKey(name: string, ms: int) =
-  ## The key stays down for `ms` (clients implement the key repeat themselves).
-  let key = keyFor(name)
-  sendKey(key.code, true)
-  sleep(ms)
-  sendKey(key.code, false)
-  settle(60)
 
 proc typeText(text: string) =
   ## Types ASCII text (shift is pressed for the shifted level of a key).
@@ -255,7 +249,7 @@ proc drag(modName, btn: string, x1, y1, x2, y2: int) =
   settle(60)
 
 proc usage() =
-  die "usage: nimdowinput key <combo> | hold <key> <ms> | type <text> | move X Y | click <button> | " &
+  die "usage: nimdowinput key <combo> | hold <combo> <ms> | type <text> | move X Y | click <button> | " &
     "drag <mod|none> <button> X1 Y1 X2 Y2 | scroll up|down | sleep MS"
 
 when isMainModule:
@@ -286,11 +280,11 @@ when isMainModule:
   of "key":
     if args.len != 2: usage()
     setupKeyboard()
-    tapKey(args[1])
+    pressKey(args[1], 20)
   of "hold":
     if args.len != 3: usage()
     setupKeyboard()
-    holdKey(args[1], i(2))
+    pressKey(args[1], i(2))
   of "type":
     if args.len != 2: usage()
     setupKeyboard()

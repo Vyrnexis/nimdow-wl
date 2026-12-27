@@ -54,13 +54,15 @@ RESULTS="$OUT/results.txt"
 # ---------------------------------------------------------------------------
 if [ "$MODE" = outer ]; then
   export PATH="$HOME/.nimble/bin:$PATH"
+  # Optional: wlr-randr (the outputReturn scenario).
   for tool in river grim alacritty jq dbus-run-session python3 gcc wayland-scanner; do
     command -v "$tool" >/dev/null || { echo "missing tool: $tool"; exit 2; }
   done
+  # (Own caches: Nim's default one is shared with other checkouts.)
   if [ "$BUILD" = 1 ] || [ ! -x "$ROOT/bin/nimdow-wl" ] || [ ! -x "$ROOT/bin/nimdowinput" ]; then
     (cd "$ROOT" &&
-      nim c --hints:off -o:bin/nimdow-wl --deepcopy:on src/nimdow.nim &&
-      nim c --hints:off -o:bin/nimdowinput tests/e2e/nimdowinput.nim) || exit 2
+      nim c --hints:off --nimcache:bin/cache/nimdow -o:bin/nimdow-wl --deepcopy:on src/nimdow.nim &&
+      nim c --hints:off --nimcache:bin/cache/nimdowinput -o:bin/nimdowinput tests/e2e/nimdowinput.nim) || exit 2
   fi
 
   # The lock test client (ext-session-lock), built from lockclient.c.
@@ -114,6 +116,8 @@ if [ "$MODE" = outer ]; then
       else
         echo "PASS exitSession: river exited (status $river_status) after ${elapsed}s" >> "$RESULTS"
       fi
+    elif [ "$river_status" = 124 ] || [ "$river_status" = 137 ]; then
+      echo "FAIL timeout-$phase: river was still running after ${TIMEOUT}s" >> "$RESULTS"
     fi
 
     # River/Wayland protocol errors and nimdow crashes.
@@ -122,9 +126,11 @@ if [ "$MODE" = outer ]; then
     # River's "timeout occurred, some imperfect frames may be shown" means a client
     # (alacritty resizing its GL surface) was slower than River's configure
     # timeout. That is client latency, not a protocol error: counted as a note.
+    # A client may start the desktop portal on the private bus, whose document
+    # store then finds its mount point taken by the real session ("fuse init").
     local bad_river timeouts bad_nimdow
     bad_river=$(grep -E '^(error|warning)|^[A-Za-z]*Error|Segmentation|protocol error|wl_display' \
-      "$OUT/river-$phase.log" | grep -viE 'Broken pipe|ExitFailure|timeout occurred' || true)
+      "$OUT/river-$phase.log" | grep -viE 'Broken pipe|ExitFailure|timeout occurred|fuse init' || true)
     timeouts=$(grep -c 'timeout occurred' "$OUT/river-$phase.log")
     [ "$timeouts" -gt 0 ] && echo "NOTE riverTimeouts-$phase: $timeouts slow-client configure timeouts (not protocol errors)" >> "$RESULTS"
     if [ -n "$bad_river" ]; then
@@ -132,10 +138,11 @@ if [ "$MODE" = outer ]; then
     else
       echo "PASS riverLog-$phase: no protocol errors" >> "$RESULTS"
     fi
+    # (Tag 99 is asked for by the commands scenario.)
     # (nimdow's log also holds the output of spawned alacritty clients, which
     # complain when river goes away.)
     bad_nimdow=$(grep -E 'ERROR|Error:|SIGSEGV|unhandled exception|Traceback|Segmentation' \
-      "$OUT/nimdow-wl-$phase.log" 2>/dev/null | grep -viE 'Broken pipe|ExitFailure' || true)
+      "$OUT/nimdow-wl-$phase.log" 2>/dev/null | grep -viE 'Broken pipe|ExitFailure|Invalid tag number: 99' || true)
     if [ -n "$bad_nimdow" ]; then
       echo "FAIL nimdowLog-$phase: $(echo "$bad_nimdow" | head -3 | tr '\n' '|')" >> "$RESULTS"
     else
@@ -143,13 +150,13 @@ if [ "$MODE" = outer ]; then
     fi
   }
 
-  run_phase multi 2 multiMonitor
+  run_phase multi 2 multiMonitor outputReturn
   run_phase trayhost 1 trayHostOnly
   run_phase single 1 spawn viewTags moveToTag focus masterCount masterWidth floating floatingKeys \
     fullscreen close tagOps order reload input typing dragMove dragResize barClick barScroll \
     clickFocus appRules scratchpad statusBar trayIcons trayClick trayUpdate trayVanish \
     menuOpen menuActivate menuToggle menuDisabled menuSubmenu menuKeyboard menuDismiss menuReopen \
-    trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay exitSession
+    trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay commands keyRepeat configProblems focusFollowsMouse crashRestart exitSession
   rm -rf "$RT"
 
   echo
@@ -183,7 +190,7 @@ export E2E_LOCKCLIENT="$ROOT/bin/lockclient" E2E_LOCKOUT="$OUT/lock.out"
 E2E_DIR="$ROOT/tests/e2e"
 # shellcheck source=tests/e2e/lib.sh
 . "$E2E_DIR/lib.sh"
-for f in core tray menu lock overlay; do
+for f in core tray menu lock overlay robust; do
   # shellcheck source=/dev/null
   . "$E2E_DIR/scenarios/$f.sh"
 done
@@ -200,7 +207,10 @@ if [ "$PHASE" = trayhost ]; then
   tray_item name fake-name
   wait_until 5 grep -q "watcher RegisterStatusNotifierItem" "$SNI_LOG"
 fi
-"$NIMDOW" --config "$ROOT/tests/e2e/config.toml" > "$OUT/nimdow-wl-$PHASE.log" 2>&1 &
+# A copy, which the scenarios can change and reload.
+E2E_CONFIG="$E2E_RT/config.toml"
+cp "$ROOT/tests/e2e/config.toml" "$E2E_CONFIG"
+"$NIMDOW" --config "$E2E_CONFIG" > "$OUT/nimdow-wl-$PHASE.log" 2>&1 &
 NIMDOW_PID=$!
 EXPECTED_MONITORS=1
 [ "$PHASE" = multi ] && EXPECTED_MONITORS=2
@@ -219,6 +229,7 @@ shot start
 
 if [ "$PHASE" = multi ]; then
   run scenario_multiMonitor
+  run scenario_outputReturn
 elif [ "$PHASE" = trayhost ]; then
   run scenario_trayHostOnly
 else
@@ -226,7 +237,8 @@ else
            tagOps order reload input typing dragMove dragResize barClick barScroll clickFocus \
            appRules scratchpad statusBar trayIcons trayClick trayUpdate trayVanish \
            menuOpen menuActivate menuToggle menuDisabled menuSubmenu menuKeyboard menuDismiss \
-           menuReopen trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay; do
+           menuReopen trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay \
+           commands keyRepeat configProblems focusFollowsMouse crashRestart; do
     run "scenario_$s"
   done
   reset

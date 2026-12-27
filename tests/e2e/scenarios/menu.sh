@@ -146,6 +146,33 @@ scenario_menuKeyboard() {
   expect "Escape closes" '(.menu.open | not)'
   no_log "MenuEvent 6" "Quit activated"
   tray_kill
+  # A menu taller and wider than the output: limited to it and scrolled.
+  : > "$SNI_LOG"
+  tray_item name fake-big --big
+  expect "icon" '(M.tray | length) == 1'
+  menu_open fake-big
+  local shown='.menu.popups[0] as $p | $p.rows[$p.selected] | .y >= $p.y and .y + .height <= $p.y + $p.height'
+  expect "inside the output" \
+    ".menu.popups[0] | .x >= 0 and .y >= 0 and .x + .width <= $WIDTH and .y + .height <= $HEIGHT and .scroll == 0"
+  key Up
+  expect "the last row is selected and scrolled into view" \
+    ".menu.popups[0].scroll > 0 and (.menu.popups[0] | .rows[.selected].id == 179) and ($shown)"
+  shot menuScroll
+  key Down
+  expect "wrapping back to the first row scrolls back" \
+    ".menu.popups[0].scroll == 0 and (.menu.popups[0] | .rows[.selected].id == 1) and ($shown)"
+  hover_row 0 1
+  "$INPUT" scroll down
+  expect "the wheel scrolls" '.menu.popups[0].scroll > 0'
+  hover_row 0 3
+  expect "the submenu is next to its scrolled entry" \
+    '.menu.submenuOpen and .menu.popups[1].y == ([.menu.popups[0].rows[] | select(.id == 3)][0].y - 4)'
+  hover_row 0 2
+  expect "submenu closed" '(.menu.submenuOpen | not)'
+  click_row 0 2
+  wait_log "fake-big MenuEvent 2 clicked" "a click hits the scrolled row"
+  expect "closed" '(.menu.open | not)'
+  tray_kill
 }
 
 scenario_menuDismiss() {

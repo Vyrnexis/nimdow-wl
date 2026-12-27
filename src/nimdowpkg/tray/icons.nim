@@ -19,6 +19,9 @@ const
   MaxPixmaps* = 8
   ## PNG files (from paths given by apps) wider or higher than this are not loaded.
   MaxPngSize = 1024
+  ## Largest sizes and scale believed from an index.theme.
+  MaxDirSize = 4096
+  MaxDirScale = 16
   ## How long a failed lookup is remembered (icons can be installed later).
   MissTtl = initDuration(seconds = 30)
   ## Cache size caps (the caches are cleared/pruned when they grow past these).
@@ -152,9 +155,10 @@ proc parseTheme(name: string): Theme =
     if dirName.len == 0 or dirName notin sections:
       continue
     let s = sections[dirName]
-    proc num(key: string, default: int): int =
-      try: parseInt(s.getOrDefault(key, $default)) except ValueError: default
-    var dir = ThemeDir(path: dirName, size: num("Size", 0), scale: max(1, num("Scale", 1)))
+    proc num(key: string, default: int, lo = 0, hi = MaxDirSize): int =
+      # Clamped: the size arithmetic in `distance` must not overflow.
+      try: clamp(parseInt(s.getOrDefault(key, $default)), lo, hi) except ValueError: default
+    var dir = ThemeDir(path: dirName, size: num("Size", 0), scale: num("Scale", 1, 1, MaxDirScale))
     dir.minSize = num("MinSize", dir.size)
     dir.maxSize = num("MaxSize", dir.size)
     dir.threshold = num("Threshold", 2)

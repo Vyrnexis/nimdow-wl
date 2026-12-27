@@ -7,6 +7,7 @@
 
 import
   sdbus,
+  dbustext,
   menutree
 
 export menutree
@@ -35,7 +36,7 @@ proc readEntry(m: SdBusMessage, depth: int, count: var int): MenuEntry =
   var kindOfSubmenu = false
   for name, sig in m.dictEntries():
     case name
-    of "label": (if sig == "s": result.label = stripMnemonics(m.readStr()))
+    of "label": (if sig == "s": result.label = stripMnemonics(cleanText(m.readStr())))
     of "enabled": (if sig == "b": result.enabled = m.readBool(true))
     of "visible": (if sig == "b": result.visible = m.readBool(true))
     of "type": (if sig == "s": result.separator = m.readStr() == "separator")

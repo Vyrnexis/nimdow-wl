@@ -64,7 +64,7 @@ type
 
   ## What a popup's buffer was last drawn from.
   DrawKey = object
-    width, height, scale120, contentGen, selected: int
+    width, height, scale120, contentGen, selected, scroll: int
 
   MenuPopup = ref object
     mgr: MenuManager
@@ -81,6 +81,9 @@ type
     hoverRow: int
     ## Position on the screen and size, in logical pixels.
     x, y, width, height: int
+    ## Height of everything; a menu higher than the area is `height` high and
+    ## scrolled by `scroll` (row positions are content coordinates).
+    contentHeight, scroll: int
     ## Incremented when the content or the layout changed.
     contentGen: int
     target: InputTarget
@@ -96,10 +99,11 @@ type
   ## and fonts); a change restyles the open popups.
   StyleKey = object
     fg, bg, sel, border, widthMin, height: int
+    area: tuple[x, y, w, h: int]
     fonts: FontSet
 
   MenuInputKind = enum
-    miHover, miClick, miKey
+    miHover, miClick, miKey, miScroll
 
   MenuInput = object
     kind: MenuInputKind
@@ -164,6 +168,24 @@ proc oneLine(s: string): string =
     if c in {'\n', '\r', '\t'}:
       c = ' '
 
+proc fitArea(popup: MenuPopup) =
+  ## Limits the natural size to the area; the rest of a menu is scrolled to.
+  let a = popup.mgr.area
+  popup.contentHeight = popup.height
+  if a.w > 0 and a.h > 0:
+    popup.width = min(popup.width, a.w)
+    popup.height = min(popup.height, a.h)
+  popup.scroll = min(popup.scroll, popup.contentHeight - popup.height)
+
+proc reveal(popup: MenuPopup) =
+  ## Scrolls so that the selected row is visible.
+  if popup.selected < 0 or popup.selected >= popup.rows.len:
+    return
+  let row = popup.rows[popup.selected]
+  popup.scroll = min(max(popup.scroll, row.y + row.h - popup.height + border + padV),
+    row.y - border - padV)
+  popup.scroll = max(0, min(popup.scroll, popup.contentHeight - popup.height))
+
 proc computeLayout(popup: MenuPopup) =
   ## Rows and size from the entries and the bar's font.
   let
@@ -185,6 +207,7 @@ proc computeLayout(popup: MenuPopup) =
         maxW = max(maxW, textSize(cr, oneLine(line), desc).w)
       popup.width = maxW + 2 * (border + tipPadH)
       popup.height = textH * popup.tip.len + 2 * (border + padV)
+      popup.fitArea()
       inc popup.contentGen
       return
     popup.rows.setLen 0
@@ -198,6 +221,7 @@ proc computeLayout(popup: MenuPopup) =
         y += rowH
   popup.width = max(settings.menuWidthMin.int, 2 * border + markerW + maxText + textGap + arrowW)
   popup.height = y + padV + border
+  popup.fitArea()
   if popup.selected >= popup.rows.len:
     popup.selected = -1
   popup.hoverRow = -1
@@ -205,10 +229,11 @@ proc computeLayout(popup: MenuPopup) =
 
 proc rowAt(popup: MenuPopup, x, y: int): int =
   result = -1
-  if x < border or x >= popup.width - border:
+  if x < border or x >= popup.width - border or y < border or y >= popup.height - border:
     return
+  let contentY = y + popup.scroll
   for i, row in popup.rows:
-    if y >= row.y and y < row.y + row.h:
+    if contentY >= row.y and contentY < row.y + row.h:
       return i
 
 proc firstSelectable(popup: MenuPopup): int =
@@ -241,7 +266,7 @@ proc place(popup: MenuPopup, parent: MenuPopup) =
     y = parent.y
     for row in parent.rows:
       if row.entry.id == popup.parentId:
-        y = parent.y + row.y - padV - border
+        y = parent.y + row.y - parent.scroll - padV - border
         break
     if x + popup.width > right:
       x = parent.x - popup.width + border
@@ -282,6 +307,10 @@ proc iconFor(name: string, px: int): CairoSurface =
   if file.len > 0:
     result = renderFile(file, px)
   iconCache[key] = result
+
+proc ellipsize(layout: PangoLayout, width: int) =
+  pango_layout_set_width(layout, cint(max(1, width) * PANGO_SCALE))
+  pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END)
 
 proc drawRow(popup: MenuPopup, cr: Cairo, index: int) =
   let
@@ -337,6 +366,7 @@ proc drawRow(popup: MenuPopup, cr: Cairo, index: int) =
   # Label.
   let layout = newLayout(cr, oneLine(entry.label), desc)
   var w, h: cint
+  layout.ellipsize(popup.width - 2 * border - markerW - textGap - arrowW)
   pango_layout_get_pixel_size(layout, addr w, addr h)
   cr.showLayout(layout, ink, left + markerW, row.y + (row.h - h.int) div 2)
   g_object_unref(layout)
@@ -360,9 +390,21 @@ proc draw(popup: MenuPopup, cr: Cairo) =
       desc = popup.mgr.fonts.primary
       lineH = (popup.height - 2 * (border + padV)) div popup.tip.len
     for i, line in popup.tip:
-      cr.drawText(oneLine(line), desc, fg, border + tipPadH, border + padV + i * lineH)
-  for i in 0 ..< popup.rows.len:
-    popup.drawRow(cr, i)
+      let layout = newLayout(cr, oneLine(line), desc)
+      layout.ellipsize(popup.width - 2 * (border + tipPadH))
+      cr.showLayout(layout, fg, border + tipPadH, border + padV + i * lineH)
+      g_object_unref(layout)
+  # Rows are clipped to the inside of the border and shifted by the scroll.
+  cairo_save(cr)
+  cairo_new_path(cr)
+  cairo_rectangle(cr, border.cdouble, border.cdouble, (popup.width - 2 * border).cdouble,
+    (popup.height - 2 * border).cdouble)
+  cairo_clip(cr)
+  cairo_translate(cr, 0, -popup.scroll.cdouble)
+  for i, row in popup.rows:
+    if row.y + row.h > popup.scroll and row.y < popup.scroll + popup.height:
+      popup.drawRow(cr, i)
+  cairo_restore(cr)
 
 # ---------------------------------------------------------------------------
 # Popups
@@ -386,6 +428,21 @@ proc onMotion(popup: MenuPopup, x, y: int) =
     popup.selected = newSel
     m.inputs.add MenuInput(kind: miHover, popup: popup, row: row)
     m.requestManage()
+
+proc onScroll(popup: MenuPopup, direction, x, y: int) =
+  let
+    m = popup.mgr
+    # Two rows per wheel notch.
+    wanted = popup.scroll + direction * 2 * m.bar.height
+    scroll = max(0, min(wanted, popup.contentHeight - popup.height))
+  if scroll == popup.scroll:
+    return
+  popup.scroll = scroll
+  m.inputs.add MenuInput(kind: miScroll, popup: popup)
+  # Another row is under the pointer now.
+  popup.hoverRow = -1
+  popup.onMotion(x, y)
+  m.requestManage()
 
 proc newPopup(m: MenuManager, level, parentId: int, entries: seq[MenuEntry],
     tip: seq[string] = @[]): MenuPopup =
@@ -419,7 +476,9 @@ proc newPopup(m: MenuManager, level, parentId: int, entries: seq[MenuEntry],
         let row = popup.rowAt(x, y)
         if row >= 0:
           popup.mgr.inputs.add MenuInput(kind: miClick, popup: popup, row: row)
-          popup.mgr.requestManage(),
+          popup.mgr.requestManage()
+      elif button in 4 .. 5:
+        popup.onScroll(if button == 4: -1 else: 1, x, y),
     leave: proc() =
       # The highlight stays on the entry that has its submenu open.
       let m = popup.mgr
@@ -476,6 +535,7 @@ proc openSubmenu(m: MenuManager, tray: Tray, popup: MenuPopup, row: int,
     if m.popups[index + 1].parentId == entry.id:
       if selectFirst:
         m.popups[index + 1].selected = m.popups[index + 1].firstSelectable()
+        m.popups[index + 1].reveal()
       return
     m.closeFrom(tray, index + 1)
   if m.waitPopup != nil and (m.waitPopup != popup or m.waitEntry != entry.id):
@@ -493,6 +553,7 @@ proc openSubmenu(m: MenuManager, tray: Tray, popup: MenuPopup, row: int,
   let child = m.newPopup(popup.level + 1, entry.id, kids)
   if selectFirst:
     child.selected = child.firstSelectable()
+    child.reveal()
   child.place(popup)
   m.popups.add child
   tray.menuSubmenuOpened(entry.id)
@@ -511,6 +572,7 @@ proc moveSelection(popup: MenuPopup, step: int) =
     i = if i < 0: (if step > 0: 0 else: n - 1) else: (i + step + n) mod n
     if popup.rows[i].entry.selectable:
       popup.selected = i
+      popup.reveal()
       return
 
 proc clearPending(m: MenuManager) =
@@ -614,6 +676,16 @@ proc handleInputs(m: MenuManager, tray: Tray) =
         m.openSubmenu(tray, popup, input.row, false)
       else:
         tray.menuActivate(entry.id)
+    of miScroll:
+      # The rows moved: an open submenu is no longer next to its entry.
+      m.clearPending()
+      let index = m.popups.find(input.popup)
+      if index < 0:
+        continue
+      if m.waitPopup == input.popup:
+        m.cancelWait(tray)
+      if m.popups.len > index + 1:
+        m.closeFrom(tray, index + 1)
     of miKey:
       if m.popups.len == 0:
         continue
@@ -796,6 +868,7 @@ proc refreshPopups(m: MenuManager, tray: Tray) =
     for r, row in popup.rows:
       if row.entry.id == selectedId and row.entry.selectable:
         popup.selected = r
+        popup.reveal()
     popup.place(if i == 0: nil else: m.popups[i - 1])
     inc i
   if m.waitPopup != nil:
@@ -828,27 +901,32 @@ proc hideTooltip(m: MenuManager) =
     m.tip = nil
   m.tipUid = -1
 
+proc placeTooltip(m: MenuManager, tip: MenuPopup, bar: StatusBar, uid: int): bool =
+  ## Centres the tooltip under the tray icon `uid` of `bar`, inside `m.area`.
+  ## False when the bar does not show that icon.
+  for region in bar.trayLayout():
+    if region.uid != uid:
+      continue
+    let a = m.area
+    var
+      x = region.x + region.width div 2 - tip.width div 2
+      y = bar.origin.y + bar.height
+    if a.w > 0 and a.h > 0:
+      x = max(a.x, min(x, a.x + a.w - tip.width))
+      y = max(a.y, min(y, a.y + a.h - tip.height))
+    tip.x = x
+    tip.y = y
+    return true
+
 proc showTooltip(m: MenuManager, bar: StatusBar, uid: int, lines: seq[string],
     area: tuple[x, y, w, h: int]) =
   ## Shows `lines` under the tray icon `uid` of `bar`.
-  var region: TrayRegion
-  var found = false
-  for r in bar.trayLayout():
-    if r.uid == uid:
-      region = r
-      found = true
-  if not found:
-    return
   m.setBar(bar)
+  m.area = area
   let tip = m.newPopup(0, 0, @[], lines)
-  var
-    x = region.x + region.width div 2 - tip.width div 2
-    y = bar.origin.y + bar.height
-  if area.w > 0 and area.h > 0:
-    x = max(area.x, min(x, area.x + area.w - tip.width))
-    y = max(area.y, min(y, area.y + area.h - tip.height))
-  tip.x = x
-  tip.y = y
+  if not m.placeTooltip(tip, bar, uid):
+    m.destroyPopup(tip)
+    return
   m.tip = tip
   m.tipUid = uid
 
@@ -869,12 +947,17 @@ proc manageTooltip*(m: MenuManager, tray: Tray, bar: StatusBar,
   if m.tip != nil and want != m.tipUid:
     m.hideTooltip()
   if m.tip != nil:
-    # The item's tooltip changed while shown: show the new text.
+    # The item's tooltip changed while shown: the same surface shows the new
+    # text.
     let lines = item.tooltipLines()
-    if lines != m.tip.tip:
+    if lines.len == 0:
       m.hideTooltip()
-      if lines.len > 0:
-        m.showTooltip(bar, want, lines, area)
+    elif lines != m.tip.tip:
+      m.tip.tip = lines
+      m.area = area
+      m.tip.computeLayout()
+      if not m.placeTooltip(m.tip, bar, want):
+        m.hideTooltip()
   if m.hoverDue <= 0 or nowMs() < m.hoverDue:
     return
   # Due: consumed whether or not a tooltip can be shown (no timer spinning).
@@ -943,9 +1026,9 @@ proc manage*(m: MenuManager, tray: Tray, bar: StatusBar,
   let settings = bar.barSettings
   let style = StyleKey(fg: settings.fgColor, bg: settings.bgColor,
     sel: settings.selectionColor, border: settings.menuBorderColor,
-    widthMin: settings.menuWidthMin.int, height: bar.height, fonts: m.fonts)
+    widthMin: settings.menuWidthMin.int, height: bar.height, area: area, fonts: m.fonts)
   if style != m.style:
-    # Colors or fonts changed (config reload): lay out and redraw the popups.
+    # Colors, fonts or the area changed: lay out and redraw the popups.
     m.style = style
     for i, popup in m.popups:
       popup.computeLayout()
@@ -986,7 +1069,7 @@ proc flush*(m: MenuManager) =
     river_node_v1_place_top(popup.surf.node)
     let key = DrawKey(
       width: popup.width, height: popup.height, scale120: popup.surf.scaled.scale120,
-      contentGen: popup.contentGen, selected: popup.selected
+      contentGen: popup.contentGen, selected: popup.selected, scroll: popup.scroll
     )
     if popup.hasDrawn and popup.drawn == key:
       continue
@@ -1036,12 +1119,13 @@ proc dumpJson*(m: MenuManager, tray: Tray): JsonNode =
     var rows = newJArray()
     for row in popup.rows:
       rows.add %*{
-        "id": row.entry.id, "y": popup.y + row.y, "height": row.h,
+        "id": row.entry.id, "y": popup.y + row.y - popup.scroll, "height": row.h,
         "label": row.entry.label
       }
     result["popups"].add %*{
       "level": popup.level, "x": popup.x, "y": popup.y, "width": popup.width,
       "height": popup.height, "mapped": popup.mapped, "selected": popup.selected,
+      "scroll": popup.scroll,
       "parentId": popup.parentId, "rows": rows
     }
     let key = if popup.level == 0: "entries" else: "submenuEntries"

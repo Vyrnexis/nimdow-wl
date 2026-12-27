@@ -26,13 +26,14 @@
 ## ItemsPropertiesUpdated signals with debounced refetches until `closeMenu`.
 
 import
-  std/[posix, tables, strutils]
+  std/[posix, tables, strutils, sequtils]
 
 import
   sdbus,
   ../sys/logger,
   ../wl/cairo,
   dbusmenu,
+  dbustext,
   icons
 
 export icons.IconPixmap
@@ -51,6 +52,7 @@ const
   FetchRetries = 2
   RetryMs = 500
   MaxItems = 64
+  MaxHosts = 64
   ## How long a missing item icon is remembered before it is looked up again
   ## (like the icon lookup's miss cache in icons.nim).
   IconMissMs = 30_000
@@ -133,7 +135,7 @@ type
   Tray* = ref object
     bus: SdBus
     items*: seq[TrayItem]
-    ## Incremented whenever something visible changed.
+    ## Incremented whenever what the bar draws changed.
     version*: int
     onChange*: proc() {.closure.}
     ## Called with the bus fd right before it is closed (to unregister it).
@@ -153,8 +155,9 @@ type
     hostNameDone, watcherDone, hostNameOwned: bool
     ## We already registered with / read the items of the other watcher.
     followingWatcher: bool
-    ## Hosts registered with our own watcher.
-    hosts: seq[string]
+    ## Hosts registered with our own watcher, and the unique name of the
+    ## connection that registered each (the host goes away with it).
+    hosts: seq[tuple[name, owner: string]]
 
 var gTray: Tray
 
@@ -178,30 +181,6 @@ proc nowUsec(): uint64 =
 proc nowMs*(): int64 =
   (nowUsec() div 1000).int64
 
-proc plainText*(markup: string): string =
-  ## Simple markup (tags, a few entities) removed; `<br>` and `</p>` become
-  ## line breaks.
-  var
-    inTag = false
-    tag = ""
-    text = ""
-  for c in markup:
-    if inTag:
-      if c == '>':
-        inTag = false
-        let name = tag.toLowerAscii().strip(chars = {'/', ' '})
-        if name.startsWith("br") or name == "p":
-          text.add '\n'
-      else:
-        tag.add c
-    elif c == '<':
-      inTag = true
-      tag = ""
-    else:
-      text.add c
-  result = text.multiReplace(("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"),
-    ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"), ("&amp;", "&"))
-
 proc tooltipLines*(item: TrayItem): seq[string] =
   ## What the tooltip shows: the ToolTip title (and the first line of its
   ## description), else the Title, else the Id.
@@ -221,10 +200,18 @@ proc tooltipLines*(item: TrayItem): seq[string] =
     if line.len > 0:
       return @[line]
 
-proc changed(t: Tray) =
-  inc t.version
+proc notify(t: Tray) =
+  ## Something changed that the bar does not draw (tooltip text, menu): wake
+  ## the window manager without making the bar redraw.
   if t.onChange != nil:
     t.onChange()
+
+proc changed(t: Tray) =
+  ## What the bar draws changed.
+  inc t.version
+  t.notify()
+
+proc shown(item: TrayItem): bool = item.loaded and item.status != isPassive
 
 proc alive*(t: Tray): bool = t.bus != nil
 
@@ -315,7 +302,10 @@ proc removeItem(t: Tray, item: TrayItem) =
   item.freeCache()
   t.emitWatcher("StatusNotifierItemUnregistered", item.itemSpec)
   t.emitProperty("RegisteredStatusNotifierItems")
-  t.changed()
+  if item.shown:
+    t.changed()
+  else:
+    t.notify()
 
 # ---------------------------------------------------------------------------
 # Async calls
@@ -353,9 +343,8 @@ proc fetchItem(t: Tray, item: TrayItem, ifaceIndex: int): bool {.discardable.} =
   true
 
 proc addItem(t: Tray, service, path: string) =
-  if service.len == 0 or t.bus == nil or t.items.len >= MaxItems or
-      sd_bus_service_name_is_valid(service.cstring) == 0 or
-      sd_bus_object_path_is_valid(path.cstring) == 0:
+  if t.bus == nil or t.items.len >= MaxItems or not validBusName(service) or
+      not validObjectPath(path):
     return
   if t.findBySpec(service, path) != nil:
     return
@@ -386,15 +375,21 @@ proc addSpec(t: Tray, spec, sender: string) =
   let (service, path) = splitSpec(spec, sender)
   t.addItem(service, path)
 
+proc addHost(t: Tray, name, owner: string) =
+  ## A host of our own watcher.
+  if t.hosts.len >= MaxHosts or not validBusName(name) or t.hosts.anyIt(it.name == name):
+    return
+  t.hosts.add (name, owner)
+  if t.hosts.len == 1:
+    t.emitProperty("IsStatusNotifierHostRegistered")
+  t.emitWatcher("StatusNotifierHostRegistered")
+
 proc registerHost(t: Tray) =
   ## Makes the watcher (ours or somebody else's) know about our host.
   if not (t.hostNameDone and t.watcherDone and t.hostNameOwned):
     return
   if t.ownsWatcher:
-    if t.hostName notin t.hosts:
-      t.hosts.add t.hostName
-      t.emitProperty("IsStatusNotifierHostRegistered")
-      t.emitWatcher("StatusNotifierHostRegistered")
+    t.addHost(t.hostName, t.uniqueName)
   else:
     discard t.asyncCall(Request(kind: rkRegisterHost),
       sd_bus_call_method_async(
@@ -463,8 +458,8 @@ proc parseItemProps(m: SdBusMessage, item: TrayItem): bool =
   for name, sig in m.dictEntries(failed):
     inc count
     case name
-    of "Id": (if sig == "s": item.id = m.readStr())
-    of "Title": (if sig == "s": item.title = m.readStr())
+    of "Id": (if sig == "s": item.id = cleanText(m.readStr()))
+    of "Title": (if sig == "s": item.title = cleanText(m.readStr()))
     of "IconName": (if sig == "s": item.iconName = m.readStr())
     of "AttentionIconName": (if sig == "s": item.attentionIconName = m.readStr())
     of "IconThemePath": (if sig == "s": item.themePath = m.readStr())
@@ -487,16 +482,25 @@ proc parseItemProps(m: SdBusMessage, item: TrayItem): bool =
       if sig == "(sa(iiay)ss)" and sd_bus_message_enter_container(m, 'r', "sa(iiay)ss") > 0:
         discard m.readStr()
         discard sd_bus_message_skip(m, "a(iiay)")
-        item.tooltipTitle = m.readStr()
-        item.tooltipText = m.readStr()
+        item.tooltipTitle = cleanText(m.readStr())
+        item.tooltipText = cleanText(m.readStr())
         discard sd_bus_message_exit_container(m)
     else: discard
   return not failed and count > 0
 
-proc commitProps(item, fresh: TrayItem): tuple[changed, iconChanged: bool] =
+proc showsAttention(item: TrayItem): bool =
+  item.status == isNeedsAttention and
+    (item.attentionIconName.len > 0 or item.attentionPixmaps.len > 0)
+
+proc fallbackText(item: TrayItem): string =
+  ## What the bar takes the placeholder letter from (see bar/render.nim).
+  (if item.id.len > 0: item.id else: item.title).strip()
+
+proc commitProps(item, fresh: TrayItem): tuple[changed, iconChanged, redraw: bool] =
   ## Copies the parsed properties into the item; reports whether anything
-  ## visible changed, and whether the rendered icon must be redone. (Status
-  ## only matters to the icon through the attention icon, see `iconSurface`.)
+  ## changed, whether the rendered icon must be redone, and whether the bar
+  ## draws something else now. (Status only matters to the icon through the
+  ## attention icon, see `iconSurface`.)
   result.iconChanged =
     item.iconName != fresh.iconName or item.attentionIconName != fresh.attentionIconName or
     item.themePath != fresh.themePath or item.pixmaps != fresh.pixmaps or
@@ -505,6 +509,11 @@ proc commitProps(item, fresh: TrayItem): tuple[changed, iconChanged: bool] =
     item.title != fresh.title or item.tooltipTitle != fresh.tooltipTitle or
     item.tooltipText != fresh.tooltipText or item.status != fresh.status or
     item.isMenu != fresh.isMenu or item.menu != fresh.menu
+  let visible = fresh.status != isPassive
+  # Without a rendered icon the bar draws a letter of the id or title.
+  result.redraw = item.shown != visible or (visible and (result.iconChanged or
+    item.status != fresh.status or (item.icons[item.showsAttention.int].surface == nil and
+    item.fallbackText != fresh.fallbackText)))
   item.id = fresh.id
   item.title = fresh.title
   item.tooltipTitle = fresh.tooltipTitle
@@ -552,12 +561,14 @@ proc onReply(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint {.cd
         let sender = toStr(sd_bus_message_get_sender(m))
         if sender.len > 0:
           item.owner = sender
-        let (somethingChanged, iconChanged) = item.commitProps(fresh)
+        let (somethingChanged, iconChanged, redraw) = item.commitProps(fresh)
         item.loaded = true
         if iconChanged:
           item.freeCache()
-        if somethingChanged:
+        if redraw:
           t.changed()
+        elif somethingChanged:
+          t.notify()
         if item.refetchAt > 0 and item.refetchAt <= nowMs():
           # A refetch became due while this GetAll was under way.
           item.refetchAt = 0
@@ -628,7 +639,7 @@ proc onReply(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint {.cd
         menu.root = layout.root
         menu.loaded = true
         inc menu.version
-        t.changed()
+        t.notify()
       if t.menu == menu and menu.layoutDirty:
         t.fetchMenuLayout()
   return 0
@@ -709,14 +720,17 @@ proc onNameOwnerChanged(m: SdBusMessage, userdata: pointer,
       t.followingWatcher = false
     if w.len == 0:
       var gone: seq[TrayItem]
+      # Only the item's service or its connection (its unique name, which gets
+      # its own signal when it disconnects): a process releasing some other
+      # name (`o` is then its unique name) is still alive.
       for item in t.items:
-        if item.service == n or (item.owner.len > 0 and (item.owner == n or item.owner == o)):
+        if item.service == n or item.owner == n:
           gone.add item
       for item in gone:
         t.removeItem(item)
-      let hostIndex = t.hosts.find(n)
-      if hostIndex >= 0:
-        t.hosts.delete hostIndex
+      let hadHosts = t.hosts.len > 0
+      t.hosts.keepItIf(it.name != n and it.owner != n)
+      if hadHosts and t.hosts.len == 0:
         t.emitProperty("IsStatusNotifierHostRegistered")
       if n == WatcherName and not t.ownsWatcher:
         # The other watcher is gone: take over.
@@ -749,11 +763,8 @@ proc watcherRegisterHost(m: SdBusMessage, userdata: pointer,
     if not m.readStr(name):
       return -22
     discard sd_bus_reply_method_return(m, nil)
-    let t = gTray
-    if t != nil and name notin t.hosts:
-      t.hosts.add name
-      t.emitProperty("IsStatusNotifierHostRegistered")
-      t.emitWatcher("StatusNotifierHostRegistered")
+    if gTray != nil:
+      gTray.addHost(name, toStr(sd_bus_message_get_sender(m)))
   return 1
 
 proc watcherPropItems(bus: SdBus, path, ifaceName, property: cstring, reply: SdBusMessage,
@@ -831,7 +842,10 @@ proc newTray*(iconTheme: string, onChange: proc() {.closure.}): Tray =
   ## runs once at startup.)
   var bus: SdBus
   if sd_bus_open_user(addr bus) < 0 or bus == nil:
-    log "tray: cannot connect to the D-Bus session bus, the tray is disabled", lvlWarn
+    when defined(noTray):
+      log "tray: not built in (-d:noTray)", lvlInfo
+    else:
+      log "tray: cannot connect to the D-Bus session bus, the tray is disabled", lvlWarn
     return nil
   result = Tray(bus: bus, onChange: onChange, requests: initTable[int, Request]())
   gTray = result
@@ -857,12 +871,8 @@ proc visibleItems*(t: Tray): seq[TrayItem] =
   if t == nil:
     return
   for item in t.items:
-    if item.loaded and item.status != isPassive:
+    if item.shown:
       result.add item
-
-proc showsAttention(item: TrayItem): bool =
-  item.status == isNeedsAttention and
-    (item.attentionIconName.len > 0 or item.attentionPixmaps.len > 0)
 
 proc iconDesc*(item: TrayItem): string =
   ## Where the cached icon came from (file path or pixmap summary), for dumps.
@@ -971,7 +981,7 @@ proc closeMenu*(t: Tray) =
     t.menuCall(menu, menu.openIds[i], "closed")
   for slot in menu.slots:
     discard sd_bus_slot_unref(slot)
-  t.changed()
+  t.notify()
 
 proc openMenu*(t: Tray, item: TrayItem, x, y: int) =
   ## Starts the context menu of the item (closing the open one): AboutToShow(0),
@@ -997,7 +1007,7 @@ proc openMenu*(t: Tray, item: TrayItem, x, y: int) =
     return
   menu.openIds.add 0
   t.menuCall(menu, 0, "opened")
-  t.changed()
+  t.notify()
 
 proc menuActivate*(t: Tray, id: int) =
   ## The entry was clicked: Event(id, "clicked"), then the menu closes.

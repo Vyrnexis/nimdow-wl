@@ -3,7 +3,11 @@
  * behaviour lives in Nim (src/nimdowpkg/tray/tray.nim): the entries below only
  * point at the exported cdecl callbacks. */
 
+#ifdef NIMDOW_USE_BASU
+#include <basu/sd-bus.h>
+#else
 #include <systemd/sd-bus.h>
+#endif
 
 extern int nimdow_watcher_register_item(sd_bus_message *m, void *userdata, sd_bus_error *err);
 extern int nimdow_watcher_register_host(sd_bus_message *m, void *userdata, sd_bus_error *err);

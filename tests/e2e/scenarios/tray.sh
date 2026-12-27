@@ -105,6 +105,15 @@ scenario_trayTooltip() {
   key Escape
   expect "closed" '(.menu.open | not)'
   tray_kill
+  tray_item name fake-big --big
+  expect "icon" '(M.tray | length) == 1'
+  "$INPUT" move "$(tray_x fake-big)" "$y"
+  sleep 0.9
+  expect "a very long tooltip is cut off and stays inside the output" \
+    ".menu.tooltip.visible and (.menu.tooltip | .x >= 0 and .x + .width <= $WIDTH and (.text | startswith(\"CPU < 50%\") and length <= 1024))"
+  shot trayTooltipLong
+  "$INPUT" move $((WIDTH / 3)) "$y"
+  tray_kill
 }
 
 scenario_itemIsMenu() {
@@ -156,6 +165,12 @@ scenario_trayUpdate() {
 scenario_trayVanish() {
   begin trayVanish
   tray_up
+  kill -HUP "$NAME_PID"
+  wait_log "fake-name released its extra name" "extra name released"
+  sleep 0.5
+  expect "an item releasing an unrelated bus name stays" '(M.tray | length) == 2'
+  python3 "$FAKE" host --log "$SNI_LOG" >> "$OUT/fake-host.out" 2>&1
+  wait_log "host-probe changes 0" "a second host comes and goes without a property change"
   kill -9 "$NAME_PID"
   expect "icon removed when its owner disappears" '(M.tray | length) == 1 and M.tray[0].id == "fake-pixmap"'
   tray_kill

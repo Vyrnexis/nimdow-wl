@@ -66,11 +66,16 @@ proc destroy*(pool: ShmPool) =
   pool.pending = false
 
 proc allocate(pool: ShmPool, width, height: int): bool =
+  if width <= 0 or height <= 0:
+    return false
+  # wl_shm sizes and offsets are int32: width * 4 bytes * height * 2 buffers.
+  # Divided rather than multiplied so that the check itself cannot overflow.
+  if width > high(int32).int div 8 or height > high(int32).int div (width * 8):
+    log "shm buffer too large: " & $width & "x" & $height, lvlError
+    return false
   let
     stride = width * 4
     size = stride * height * 2
-  if width <= 0 or height <= 0:
-    return false
   let fd = memfd_create(pool.name, MFD_CLOEXEC)
   if fd < 0:
     log "memfd_create failed", lvlError

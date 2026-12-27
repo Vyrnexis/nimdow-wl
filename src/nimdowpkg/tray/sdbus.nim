@@ -2,8 +2,16 @@
 ## tray needs. Every call here is non-blocking except `sd_bus_open_user`
 ## (connect + Hello, done once at startup).
 
-{.passC: gorge("pkg-config --cflags libsystemd").}
-{.passL: gorge("pkg-config --libs libsystemd").}
+# sd-bus comes from libsystemd on Linux and from basu elsewhere (or with
+# -d:useBasu). With -d:noTray neither is needed, see sdbus_stub.c.
+when not defined(noTray):
+  import ../wl/pkgconfig
+
+  when defined(useBasu) or not defined(linux):
+    pkgConfig "basu"
+    {.passC: "-DNIMDOW_USE_BASU".}
+  else:
+    pkgConfig "libsystemd"
 
 type
   SdBusObj = object
@@ -37,8 +45,6 @@ proc sd_bus_get_fd*(bus: SdBus): cint {.importc, cdecl.}
 proc sd_bus_get_events*(bus: SdBus): cint {.importc, cdecl.}
 proc sd_bus_get_timeout*(bus: SdBus, usec: ptr uint64): cint {.importc, cdecl.}
 proc sd_bus_process*(bus: SdBus, ret: ptr SdBusMessage): cint {.importc, cdecl.}
-proc sd_bus_service_name_is_valid*(p: cstring): cint {.importc, cdecl.}
-proc sd_bus_object_path_is_valid*(p: cstring): cint {.importc, cdecl.}
 proc sd_bus_get_unique_name*(bus: SdBus, unique: ptr cstring): cint {.importc, cdecl.}
 
 # --- slots ---
@@ -87,7 +93,11 @@ proc sd_bus_message_exit_container*(m: SdBusMessage): cint {.importc, cdecl.}
 
 # --- the watcher object (see watcher_vtable.c) ---
 
-{.compile: "watcher_vtable.c".}
+when defined(noTray):
+  # Every function bound here, failing: `newTray` returns nil.
+  {.compile: "sdbus_stub.c".}
+else:
+  {.compile: "watcher_vtable.c".}
 
 proc nimdow_watcher_install*(bus: SdBus, slot: ptr SdBusSlot,
     userdata: pointer): cint {.importc, cdecl.}

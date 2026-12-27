@@ -5,6 +5,7 @@ with --watcher, a fake StatusNotifierWatcher). Uses the session bus
 
   fake_sni.py item    --variant name|pixmap --log FILE [--id ID] [--theme-path DIR] [--item-is-menu] [--no-menu]
   fake_sni.py watcher [--log FILE]
+  fake_sni.py host    --log FILE     (registers hosts that go away again, then exits)
 
 Item behaviour:
   * IconName "dialog-information" (variant name; lives in AdwaitaLegacy, found
@@ -20,6 +21,8 @@ Item behaviour:
     Every Event/AboutToShow call is logged ("ID MenuEvent <id> <name>",
     "ID MenuAboutToShow <id>"). Clicking "Toggle me" flips its state and emits
     ItemsPropertiesUpdated. --item-is-menu sets ItemIsMenu=true, --no-menu Menu="/".
+  * Owns a second, unrelated bus name; SIGHUP releases it.
+  * --big: a very long ToolTip title and 80 more menu entries with very long labels.
 Prints "READY" on stdout once registered.
 """
 import argparse
@@ -152,7 +155,8 @@ class Item:
             "AttentionIconName": GLib.Variant("s", ""),
             "AttentionIconPixmap": GLib.Variant("a(iiay)", []),
             "IconThemePath": GLib.Variant("s", a.theme_path or ""),
-            "ToolTip": GLib.Variant("(sa(iiay)ss)", ("", [], a.id + " tip", "")),
+            "ToolTip": GLib.Variant("(sa(iiay)ss)", ("", [], (
+                "CPU < 50% " + "very long " * 500) if a.big else a.id + " tip", "")),
             "ItemIsMenu": GLib.Variant("b", bool(a.item_is_menu)),
             "Menu": GLib.Variant("o", "/" if a.no_menu else "/MenuBar"),
         }
@@ -183,6 +187,8 @@ class Item:
             5: {"label": v("s", "Sub B"), "icon-name": v("s", "dialog-information")},
             6: {"label": v("s", "Quit __now")},
         }
+        if i >= 100:
+            return {"label": v("s", f"Entry {i} " + "very long " * 500)}
         return table[i]
 
     def on_menu_call(self, conn, sender, path, iface, method, params, invocation):
@@ -192,6 +198,8 @@ class Item:
                                                   list(kids)))
             more = entry(3, [entry(4), entry(5)])
             top = [entry(1), entry(7), entry(2), entry(8), more, entry(6)]
+            if self.args.big:
+                top += [entry(i) for i in range(100, 180)]
             root = (0, {"children-display": GLib.Variant("s", "submenu")},
                     top)
             invocation.return_value(GLib.Variant("(u(ia{sv}av))", (self.revision, root)))
@@ -268,15 +276,42 @@ class Watcher:
                                   GLib.Variant("(s)", (spec,)))
 
 
+def probe_hosts(conn, log):
+    """Registers hosts from a second connection and drops it: nimdow already has
+    its own host, so IsStatusNotifierHostRegistered must not be signalled."""
+    loop = GLib.MainLoop()
+    changes = []
+
+    def on_changed(c, sender, path, iface, signal_name, params):
+        _, changed, invalidated = params.unpack()
+        if "IsStatusNotifierHostRegistered" in list(changed) + list(invalidated):
+            changes.append(True)
+
+    conn.signal_subscribe(WATCHER, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                          WATCHER_PATH, None, Gio.DBusSignalFlags.NONE, on_changed)
+    other = Gio.DBusConnection.new_for_address_sync(
+        os.environ["DBUS_SESSION_BUS_ADDRESS"],
+        Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT
+        | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+    for name in ["not a name", "org.kde.StatusNotifierHost-probe"]:
+        other.call_sync(WATCHER, WATCHER_PATH, WATCHER, "RegisterStatusNotifierHost",
+                        GLib.Variant("(s)", (name,)), None, Gio.DBusCallFlags.NONE, 2000, None)
+    other.close_sync(None)
+    GLib.timeout_add(500, loop.quit)
+    loop.run()
+    log(f"host-probe changes {len(changes)}")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["item", "watcher"])
+    ap.add_argument("mode", choices=["item", "watcher", "host"])
     ap.add_argument("--variant", choices=["name", "pixmap"], default="name")
     ap.add_argument("--log", default="")
     ap.add_argument("--id", default="")
     ap.add_argument("--theme-path", default="")
     ap.add_argument("--item-is-menu", action="store_true")
     ap.add_argument("--no-menu", action="store_true")
+    ap.add_argument("--big", action="store_true")
     args = ap.parse_args()
     if not args.id:
         args.id = f"fake-{args.variant}"
@@ -286,6 +321,10 @@ def main():
 
     conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     loop = GLib.MainLoop()
+
+    if args.mode == "host":
+        probe_hosts(conn, log)
+        return
 
     if args.mode == "watcher":
         w = Watcher(conn, log)
@@ -298,6 +337,14 @@ def main():
     item = Item(conn, args, log)
     name = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
     Gio.bus_own_name_on_connection(conn, name, Gio.BusNameOwnerFlags.NONE, None, None)
+    extra = Gio.bus_own_name_on_connection(
+        conn, f"org.nimdowtest.Extra{os.getpid()}", Gio.BusNameOwnerFlags.NONE, None, None)
+
+    def release_extra():
+        Gio.bus_unown_name(extra)
+        log(f"{args.id} released its extra name")
+
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGHUP, lambda: release_extra() or True)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: item.usr1() or True)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, lambda: item.usr2() or True)
 

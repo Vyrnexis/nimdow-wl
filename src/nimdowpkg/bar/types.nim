@@ -184,6 +184,9 @@ type
 proc `=destroy`(f: var FontSetObj) =
   for desc in f.fonts:
     pango_font_description_free(desc)
+  # A custom hook replaces the generated one, which would have freed these.
+  `=destroy`(f.names)
+  `=destroy`(f.fonts)
 
 proc wake*(ctx: BarContext) =
   ## Requests a manage sequence (pointer events and buffer releases do not

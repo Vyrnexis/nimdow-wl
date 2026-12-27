@@ -51,7 +51,7 @@ nimdow-wl builds on FreeBSD 14 and newer. This port is new: it is compiled and u
 little use in a real session, so please report problems.
 
 ```sh
-pkg install nim git pkgconf wayland libxkbcommon cairo pango librsvg2 basu river
+pkg install nim git pkgconf wayland libxkbcommon cairo pango librsvg2-rust basu river
 export PATH="/usr/local/nim/bin:$PATH"    # where the package puts nim
 git clone -b v0.7.2 https://github.com/NimParsers/parsetoml ../parsetoml
 nim c -d:release --path:../parsetoml/src -o:bin/nimdow-wl src/nimdow.nim

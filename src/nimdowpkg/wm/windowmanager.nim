@@ -17,14 +17,15 @@ import
   ../config/configloader,
   ../wl/client as wlclient,
   ../wl/protocols/[river_window_management_v1, river_xkb_bindings_v1, river_layer_shell_v1],
-  ../sys/logger
+  ../sys/logger,
+  ../sys/restart
 
 export wlclient
 export types.WindowManager, types.markDirty
 export outputs.setStatus, outputs.startTray
 export actions.applyConfig, actions.reloadConfig, actions.mapConfigActions, actions.runIpcAction,
   actions.destroySelectedWindow
-export debug.dumpState
+export debug.stateJson
 export sequence.timerTimeoutMs, sequence.fireTimers
 
 ## The River window manager.
@@ -50,10 +51,17 @@ proc wmFinished(data: pointer, obj: RiverWindowManagerV1) {.cdecl.} =
   quit(0)
 
 proc wmManageStart(data: pointer, obj: RiverWindowManagerV1) {.cdecl.} =
-  wm.onManageStart()
+  # An exception cannot pass through libwayland.
+  try:
+    wm.onManageStart()
+  except Exception:
+    crashed("a manage sequence")
 
 proc wmRenderStart(data: pointer, obj: RiverWindowManagerV1) {.cdecl.} =
-  wm.onRenderStart()
+  try:
+    wm.onRenderStart()
+  except Exception:
+    crashed("a render sequence")
 
 # The bindings follow in the next manage sequence (`syncSeats`), which River
 # starts after these events.
@@ -74,18 +82,24 @@ wmListener.window = wmWindow
 wmListener.output = wmOutput
 wmListener.seat = wmSeat
 
-proc newWindowManager*(config: Config, configTable: TomlTable): WindowManager =
-  ## Connects to River and binds the window management globals.
+proc newWindowManager*(
+  config: Config, configTable: TomlTable, problems: seq[string]
+): WindowManager =
+  ## Connects to River and binds the window management globals. `problems` are
+  ## those of reading the config file.
   ## Raises an IOError when River (or a required global) is unavailable.
   result = WindowManager(config: config, sortedDirty: true)
   wm = result
 
   # Config first: it enables the logger, so what follows is logged.
-  try:
-    result.applyConfig(config, configTable)
-  except Exception:
-    logger.enabled = config.loggingEnabled
-    log getCurrentExceptionMsg(), lvlError
+  let applyProblems = collectProblems:
+    try:
+      result.applyConfig(config, configTable)
+    except Exception:
+      logger.enabled = config.loggingEnabled
+      log getCurrentExceptionMsg(), lvlError
+  result.configProblems = problems & applyProblems
+  result.problemsPending = true
 
   result.display = connect()
   if result.display.isNil:
@@ -95,6 +109,7 @@ proc newWindowManager*(config: Config, configTable: TomlTable): WindowManager =
   delEnv("WAYLAND_DEBUG")
 
   let registry = discoverGlobals(result.display)
+  result.registry = registry
   let wmGlobal = registry.find("river_window_manager_v1")
   let xkbGlobal = registry.find("river_xkb_bindings_v1")
   if wmGlobal.version >= 4:
@@ -103,7 +118,7 @@ proc newWindowManager*(config: Config, configTable: TomlTable): WindowManager =
     )
   if xkbGlobal.version >= 1:
     result.xkbBindings = bindGlobal[RiverXkbBindingsV1](
-      registry, xkbGlobal, river_xkb_bindings_v1_interface, 1
+      registry, xkbGlobal, river_xkb_bindings_v1_interface, 2
     )
   let layerGlobal = registry.find("river_layer_shell_v1")
   if layerGlobal.version >= 1:

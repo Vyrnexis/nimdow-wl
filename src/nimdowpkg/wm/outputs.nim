@@ -9,6 +9,7 @@ import
   ../tray/traymenu,
   ../tray/tray,
   ../config/configloader,
+  ../wl/client as wlclient,
   ../wl/protocols/[river_window_management_v1, river_xkb_bindings_v1, river_layer_shell_v1],
   ../sys/logger,
   listutils
@@ -34,9 +35,11 @@ proc applyStatus(this: WindowManager) =
     for rawStatus in statuses[1 .. statuses.high]:
       let
         monitorIndexAsStr = rawStatus[0 .. skipUntil(rawStatus, Whitespace) - 1]
-        monitorID = parseInt(monitorIndexAsStr) + 1
-      if not this.monitors.hasKey(monitorID):
+        monitorIndex = parseInt(monitorIndexAsStr)
+      if monitorIndex notin 0 ..< high(int) or
+          not this.monitors.hasKey(monitorIndex + 1):
         raise newException(ValueError, "monitor index " & monitorIndexAsStr & " is out of range")
+      let monitorID = monitorIndex + 1
       let monitor = this.monitors[monitorID]
       if monitor.statusBar != nil:
         var status = rawStatus
@@ -104,11 +107,41 @@ proc layerNonExclusiveArea(
   output.freeHeight = height
   output.hasFreeArea = true
 
+proc wlOutputName(data: pointer, obj: WlOutput, name: cstring) {.cdecl.} =
+  cast[Output](data).name = $name
+
+proc wlOutputDone(data: pointer, obj: WlOutput) {.cdecl.} =
+  let output = cast[Output](data)
+  if not output.named:
+    # The monitor is created now that its name (and so its settings) is known.
+    output.named = true
+    wm.markDirty()
+
+var wlOutputListener = wl_output_noop_listener()
+wlOutputListener.name = wlOutputName
+wlOutputListener.done = wlOutputDone
+
+proc outputWlOutput(data: pointer, obj: RiverOutputV1, name: uint32) {.cdecl.} =
+  ## `name` is the number of the output's wl_output global. River sends this for
+  ## every output, but when one is turned on only after its first manage sequence.
+  let output = cast[Output](data)
+  for global in wm.registry.globals:
+    # The name event exists since version 4; the release request since 3.
+    if global.name == name and global.version >= 4:
+      output.wlOutput = bindGlobal[WlOutput](wm.registry, global, wl_output_interface, 4)
+      discard wl_output_add_listener(
+        output.wlOutput, addr wlOutputListener, cast[pointer](output)
+      )
+      return
+  output.named = true
+  wm.markDirty()
+
 var layerOutputListener = river_layer_shell_output_v1_noop_listener()
 layerOutputListener.non_exclusive_area = layerNonExclusiveArea
 
 var outputListener = river_output_v1_noop_listener()
 outputListener.removed = outputRemoved
+outputListener.wl_output = outputWlOutput
 outputListener.position = outputPosition
 outputListener.dimensions = outputDimensions
 
@@ -144,6 +177,31 @@ proc reservedEdges(output: Output): LayoutOffset =
     return
   (top.uint, left.uint, bottom.uint, right.uint)
 
+proc bringHome*(this: WindowManager, monitor, lost: Monitor) =
+  ## Moves the clients back that were on the output of `lost` before it was
+  ## removed. (Those still unassigned follow in `assignUnassigned`.)
+  var clients: seq[Client]
+  for client in this.allClients:
+    if client.homeOutput == monitor.name and client.monitorID != monitor.id:
+      clients.add client
+  for client in clients:
+    let host = this.monitorOf(client)
+    if host.removeWindow(client.window):
+      host.doLayout()
+    client.homeOutput = ""
+    if client.isFloating and client.homeArea.width > 0:
+      client.area = fitInside(
+        (monitor.area.x + client.homeArea.x, monitor.area.y + client.homeArea.y,
+          client.homeArea.width, client.homeArea.height),
+        monitor.usableArea(), client.borderWidth
+      )
+    monitor.addClient(client, assignToSelectedTags = false)
+  # The windows were added in stack order: restore the order of selection.
+  for client in lost.clientSelection:
+    if client.monitorID == monitor.id:
+      monitor.taggedClients.selectClient(client.window)
+  monitor.doLayout()
+
 proc syncOutputs*(this: WindowManager) =
   ## Creates monitors for new outputs (in position order), updates changed
   ## geometry and removes monitors of removed outputs (their clients move to
@@ -163,7 +221,12 @@ proc syncOutputs*(this: WindowManager) =
             # Relative to the monitor until `assignUnassigned` re-homes it.
             client.x = client.x - monitor.area.x
             client.y = client.y - monitor.area.y
+          if monitor.name.len > 0 and client.homeOutput.len == 0:
+            client.homeOutput = monitor.name
+            client.homeArea = client.area
           this.unassigned.add client
+        if monitor.name.len > 0:
+          this.lostMonitors[monitor.name] = monitor
         if monitor.statusBar != nil:
           if this.tray != nil:
             # Its popups use the bar's font.
@@ -213,13 +276,16 @@ proc syncOutputs*(this: WindowManager) =
       output.layerOutput = nil
     if this.layerDefault == output:
       this.layerDefault = nil
+    if output.wlOutput != nil:
+      wl_output_release(output.wlOutput)
+      output.wlOutput = nil
     river_output_v1_destroy(output.obj)
     this.outputs.dropAt output
     GC_unref output
 
   var fresh: seq[Output]
   for output in this.outputs:
-    if output.hasGeometry and output.monitor == nil:
+    if output.hasGeometry and output.named and output.monitor == nil:
       fresh.add output
   fresh.sort(proc(a, b: Output): int =
     result = cmp(a.x, b.x)
@@ -232,7 +298,7 @@ proc syncOutputs*(this: WindowManager) =
     var id = 1
     while this.monitors.hasKey(id):
       inc id
-    output.monitor = newMonitor(id, output.obj, output.outputArea, this.config)
+    output.monitor = newMonitor(id, output.obj, output.outputArea, this.config, output.name)
     output.monitor.reserved = output.reservedEdges()
     this.monitors[id] = output.monitor
     this.sortedDirty = true
@@ -241,8 +307,13 @@ proc syncOutputs*(this: WindowManager) =
       output.monitor.statusBar = newStatusBar(
         this.barCtx, settings.barSettings, settings.tagSettings
       )
+    var lost: Monitor
+    if this.lostMonitors.pop(output.name, lost):
+      output.monitor.restoreView(lost)
     # Applies the layer shell reservation and reserves the bar's space.
     output.monitor.updateMonitor()
+    if lost != nil:
+      this.bringHome(output.monitor, lost)
     if this.selectedMonitor == nil:
       this.selectedMonitor = output.monitor
   if fresh.len > 0:

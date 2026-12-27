@@ -31,9 +31,13 @@ var configLoc*: string
 proc userConfigPath*(): string =
   getConfigDir() / "nimdow-wl" / "config.toml"
 
+const defaultConfigDirs =
+  # Ports and packages install below /usr/local on FreeBSD.
+  when defined(freebsd): "/usr/local/etc/xdg:/etc/xdg" else: "/etc/xdg"
+
 proc findSystemConfig*(xdgConfigDirs = getEnv("XDG_CONFIG_DIRS")): string =
   ## First `nimdow-wl/config.toml` in $XDG_CONFIG_DIRS (default /etc/xdg), or "".
-  let dirs = if xdgConfigDirs.len == 0: "/etc/xdg" else: xdgConfigDirs
+  let dirs = if xdgConfigDirs.len == 0: defaultConfigDirs else: xdgConfigDirs
   for dir in dirs.split(':'):
     if dir.len == 0:
       continue
@@ -142,6 +146,8 @@ type
     name*: string
     isProcess*: bool
     description*: string
+    ## Runs again and again while the key is held.
+    repeat*: bool
 
   MonitorID* = int
   KeyIdentity = tuple[keysym: uint32, modifiers: uint32]
@@ -159,6 +165,8 @@ type
     scratchpadSettings*: ScratchpadSettings
     loggingEnabled*: bool
     reverseTagScrolling*: bool
+    ## Moving the pointer onto a window focuses it.
+    focusFollowsMouse*: bool
     trayEnabled*: bool
     ## 1-based index of the monitor (in screen order) whose bar shows the tray; 0 follows the selected monitor.
     trayMonitor*: int
@@ -166,8 +174,9 @@ type
     lockCommand*: string
     hotkeyOverlayAtStartup*: bool
     defaultMonitorSettings*: MonitorSettings
-    # Specific monitor settings
+    # Specific monitor settings, by number and by output name ("DP-1"); see `settingsFor`.
     monitorSettings*: Table[MonitorID, MonitorSettings]
+    namedMonitorSettings*: Table[string, MonitorSettings]
     appRules*: seq[AppRule]
     input*: InputSettings
 
@@ -177,6 +186,14 @@ const
   maxBarHeight = 500
   maxMonitors = 64
   maxScratchpad = 10000
+  maxRepeatRate = 1000
+  maxRepeatDelay = 60_000
+  ## Controls that repeat while their key is held (unless `repeat = false`).
+  repeatingControls = {
+    wmcIncreaseMasterWidth, wmcDecreaseMasterWidth, wmcMoveFloatingLeft, wmcMoveFloatingDown,
+    wmcMoveFloatingUp, wmcMoveFloatingRight, wmcResizeFloatingNarrower,
+    wmcResizeFloatingTaller, wmcResizeFloatingShorter, wmcResizeFloatingWider
+  }
 
 proc removeTransparencyFromHexColor(color: int): int =
   return color or (0xff shl 24)
@@ -235,6 +252,13 @@ proc newConfig*(): Config =
     trayMonitor: 1,
     lockCommand: "swaylock -f -c 282828"
   )
+
+proc settingsFor*(this: Config, id: MonitorID, name: string): MonitorSettings =
+  ## The settings of a monitor: those for its output name, else for its number,
+  ## else the defaults.
+  if this.namedMonitorSettings.hasKey(name): this.namedMonitorSettings[name]
+  elif this.monitorSettings.hasKey(id): this.monitorSettings[id]
+  else: this.defaultMonitorSettings
 
 # Typed accessors for config values (tomlutil): a missing key yields none, a value of
 # the wrong type is logged and also yields none, so the caller keeps its default.
@@ -355,10 +379,6 @@ proc runCommand(cmd: string) =
   if not spawnShell(cmd):
     log "Failed to start command: " & cmd, lvlWarn
 
-proc runCommands(commands: varargs[string]) =
-  for cmd in commands:
-    runCommand(cmd)
-
 proc getAutostartCommands(configTable: TomlTable): seq[string] =
   if not configTable.hasKey("autostart"):
     return
@@ -379,7 +399,9 @@ proc getAutostartCommands(configTable: TomlTable): seq[string] =
       log repr(cmd) & " is not a string", lvlWarn
 
 proc runAutostartCommands*(this: Config, configTable: TomlTable) =
-  runCommands(getAutostartCommands(configTable))
+  for cmd in getAutostartCommands(configTable):
+    if not spawnSessionProgram(cmd):
+      log "Failed to start command: " & cmd, lvlWarn
 
 proc runCommandWithArgs(this: Config, command: string, arguments: varargs[string]) =
   var cmd = command.replace("%0", arguments.join " ")
@@ -394,7 +416,7 @@ proc populateAppRules*(this: Config, configTable: TomlTable) =
 proc configureExternalProcess(this: Config, command: string) =
   this.actionIdentifierTable[processActionPrefix & command] =
     proc(keyCombo: KeyCombo) =
-      runCommands(command)
+      runCommand(command)
 
 proc populateMonitorSettings(this: Config, configTable: TomlTable) =
   if not configTable.hasKey("monitors"):
@@ -422,16 +444,19 @@ proc populateMonitorSettings(this: Config, configTable: TomlTable) =
       log "Settings table incorrect type for monitor ID: " & monitorIDStr, lvlError
       continue
 
-    # Parse the ID into a integer.
+    # A number, or an output name ("DP-1"), which starts with a letter.
+    let isName = monitorIDStr.len > 0 and monitorIDStr[0].isAlphaAscii
     var monitorID: MonitorID
-    try:
-      monitorID = parseInt(monitorIDStr)
-    except ValueError:
-      monitorID = 0
-    # Monitors count from 1; "01" or "+1" would be a second spelling of 1.
-    if monitorID < 1 or $monitorID != monitorIDStr:
-      log "Invalid monitor ID: " & monitorIDStr & " (use 1, 2, ...)", lvlError
-      continue
+    if not isName:
+      try:
+        monitorID = parseInt(monitorIDStr)
+      except ValueError:
+        monitorID = 0
+      # Monitors count from 1; "01" or "+1" would be a second spelling of 1.
+      if monitorID < 1 or $monitorID != monitorIDStr:
+        log "Invalid monitor ID: " & monitorIDStr &
+          " (use 1, 2, ... or an output name such as DP-1)", lvlError
+        continue
 
     var monitorSettings: MonitorSettings = deepcopy this.defaultMonitorSettings
 
@@ -441,7 +466,10 @@ proc populateMonitorSettings(this: Config, configTable: TomlTable) =
         guarded "[monitors." & monitorIDStr & ".tags]":
           monitorSettings.tagSettings.populateTagSettings(tagsTable.tableVal)
 
-    this.monitorSettings[monitorID] = monitorSettings
+    if isName:
+      this.namedMonitorSettings[monitorIDStr] = monitorSettings
+    else:
+      this.monitorSettings[monitorID] = monitorSettings
 
 proc populateControlsTable(this: Config, configTable: TomlTable) =
   if not configTable.hasKey("controls"):
@@ -460,7 +488,11 @@ proc populateControlsTable(this: Config, configTable: TomlTable) =
     else:
       guarded "control \"" & action & "\"":
         this.populateControlAction(
-          Binding(name: ($(commandOpt.get)).toLower()), controlToml.tableVal[]
+          Binding(
+            name: $commandOpt.get,
+            repeat: controlToml.tableVal.getBool("repeat").get(commandOpt.get in repeatingControls)
+          ),
+          controlToml.tableVal[]
         )
 
 proc regionAction(this: Config, command: string): RegionClickAction =
@@ -491,18 +523,21 @@ proc populateExternalProcessSettings(this: Config, configTable: TomlTable) =
         raise newException(Exception, "Invalid \"startProcess\" configuration: Missing \"command\" string!")
       let command = commandOpt.get
 
-      let clickRegion = declaration.getInt("clickRegion", 1)
-      if clickRegion.isSome:
+      if declaration.hasKey("clickRegion"):
+        # An invalid region is logged and does not turn the entry into a key binding.
+        let clickRegion = declaration.getInt("clickRegion", 0)
         if declaration.hasKey("keys"):
           log "startProcess \"" & command & "\" sets both clickRegion and keys; " &
             "only clickRegion is used", lvlWarn
-        this.regionClickActionTable[clickRegion.get] = this.regionAction(command)
+        if clickRegion.isSome:
+          this.regionClickActionTable[clickRegion.get] = this.regionAction(command)
       else:
         this.configureExternalProcess(command)
         this.populateControlAction(
           Binding(
             name: command, isProcess: true,
-            description: declaration.getStr("description").get("")
+            description: declaration.getStr("description").get(""),
+            repeat: declaration.getBool("repeat").get(false)
           ),
           declaration[], declaration.getBool("whileLocked").get(false)
         )
@@ -539,9 +574,7 @@ proc populateBarSettings*(this: Config, barSettings: var BarSettings, settingsTa
   barSettings.hasWindowsColor =
     if hasWindowsColor.isSome: hasWindowsColor.get else: barSettings.fgColor
 
-  let transparency = settingsTable.getInt("barTransparency", 0)
-  if transparency.isSome:
-    barSettings.transparency = min(transparency.get, 255).uint8
+  barSettings.transparency.setNum(settingsTable, "barTransparency", 0, 255)
   setIfSome barSettings.showIndicator, settingsTable.getBool("barShowIndicator")
 
   barSettings.trayIconPadding.setNum(settingsTable, "trayIconPadding", 0, maxPixels)
@@ -569,8 +602,10 @@ proc populateBarSettings*(this: Config, barSettings: var BarSettings, settingsTa
 proc populateGeneralSettings*(this: Config, configTable: TomlTable) =
   ## Must run before `populateMonitorSettings`: the per-monitor settings are
   ## copies of the defaults made there, so they get these settings too.
-  if not configTable.hasKey("settings") or configTable["settings"].kind != TomlValueKind.Table:
-    log "Missing or invalid [settings] table; using defaults", lvlError
+  if not configTable.hasKey("settings"):
+    return
+  if configTable["settings"].kind != TomlValueKind.Table:
+    log "settings is not a table; using defaults", lvlError
     return
 
   let settingsTable = configTable["settings"].tableVal
@@ -598,6 +633,7 @@ proc populateGeneralSettings*(this: Config, configTable: TomlTable) =
   setIfSome this.lockCommand, settingsTable.getStr("lockCommand")
   setIfSome this.hotkeyOverlayAtStartup, settingsTable.getBool("hotkeyOverlayAtStartup")
   setIfSome this.reverseTagScrolling, settingsTable.getBool("reverseTagScrolling")
+  setIfSome this.focusFollowsMouse, settingsTable.getBool("focusFollowsMouse")
 
   # Scratchpad settings
   setIfSome this.scratchpadSettings.width, settingsTable.getInt("scratchpadWidth", 1, maxScratchpad)
@@ -618,21 +654,26 @@ proc populateInputSettings*(this: Config, configTable: TomlTable) =
     return
   let input = configTable["input"].tableVal
 
-  proc section(name: string): TomlTableRef =
+  proc section(name: string, known: openArray[string]): TomlTableRef =
+    ## The table (empty if missing); keys it does not support are reported.
     if input.hasKey(name):
       if input[name].kind == TomlValueKind.Table:
+        for key in input[name].tableVal.keys:
+          if key notin known:
+            log "[input." & name & "]: unknown key \"" & key & "\" ignored", lvlWarn
         return input[name].tableVal
       log "[input." & name & "] is not a table", lvlWarn
     newTTable().tableVal
 
-  let keyboard = section("keyboard")
+  let keyboard = section("keyboard",
+    ["layout", "variant", "options", "model", "repeatRate", "repeatDelay", "numlock"])
   this.input.keyboard = KeyboardSettings(
     layout: keyboard.getStr("layout"),
     variant: keyboard.getStr("variant"),
     options: keyboard.getStr("options"),
     model: keyboard.getStr("model"),
-    repeatRate: keyboard.getInt("repeatRate", 0),
-    repeatDelay: keyboard.getInt("repeatDelay", 0),
+    repeatRate: keyboard.getInt("repeatRate", 0, maxRepeatRate),
+    repeatDelay: keyboard.getInt("repeatDelay", 0, maxRepeatDelay),
     numlock: keyboard.getBool("numlock")
   )
   proc pointerSettings(t: TomlTableRef, touchpad: bool): PointerSettings =
@@ -648,8 +689,10 @@ proc populateInputSettings*(this: Config, configTable: TomlTable) =
       result.scrollMethod = getEnum[ScrollMethod](t, "scrollMethod")
     else:
       result.leftHanded = t.getBool("leftHanded")
-  this.input.touchpad = section("touchpad").pointerSettings(true)
-  this.input.mouse = section("mouse").pointerSettings(false)
+  const pointerKeys = @["naturalScroll", "accelSpeed", "accelProfile"]
+  this.input.touchpad = section("touchpad",
+    pointerKeys & @["tap", "disableWhileTyping", "clickMethod", "scrollMethod"]).pointerSettings(true)
+  this.input.mouse = section("mouse", pointerKeys & @["leftHanded"]).pointerSettings(false)
 
 proc populateKeyComboTable*(this: Config, configTable: TomlTable) =
   ## Reads the user's configuration file and set the keybindings.

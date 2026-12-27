@@ -32,10 +32,8 @@ proc clientJson(client: Client, focused: Client): JsonNode =
     "reportedHeight": client.reportedHeight
   }
 
-proc dumpState*(this: WindowManager, path: string) =
-  ## Debug/test aid (`nimdow-wl --dumpState [file]`): writes the window manager
-  ## state as JSON to `path` (default `$XDG_RUNTIME_DIR/nimdow-wl-state.json`).
-  ## The file is written atomically.
+proc stateJson*(this: WindowManager): string =
+  ## Debug/test aid (`nimdow-wl --dumpState`): the window manager state as JSON.
   var focused: Client
   if this.selectedMonitor != nil:
     focused = this.selectedMonitor.taggedClients.currClient
@@ -59,6 +57,7 @@ proc dumpState*(this: WindowManager, path: string) =
         }
     monitors.add %*{
       "id": monitor.id.int,
+      "name": monitor.name,
       "selected": monitor == this.selectedMonitor,
       "area": {
         "x": monitor.area.x, "y": monitor.area.y,
@@ -83,6 +82,7 @@ proc dumpState*(this: WindowManager, path: string) =
   let state = %*{
     "locked": this.locked,
     "overlayVisible": this.overlayOpen,
+    "configProblems": this.configProblems,
     "input": inputconfig.dumpJson(),
     "menu": (if this.menu != nil: this.menu.dumpJson(this.tray) else: %*{"open": false}),
     "monitors": monitors,
@@ -90,12 +90,16 @@ proc dumpState*(this: WindowManager, path: string) =
     "unassigned": unassigned,
     "focused": (if focused != nil: clientJson(focused, focused) else: newJNull())
   }
-  let target =
-    if path.len > 0: path
-    else: getEnv("XDG_RUNTIME_DIR", "/tmp") / "nimdow-wl-state.json"
+  $state
+
+proc dumpState*(this: WindowManager, path: string) =
+  ## Writes the state to a file, atomically.
+  if path.len == 0:
+    log "dumpState needs a file", lvlError
+    return
   try:
-    let tmp = target & ".tmp"
-    writeFile(tmp, $state)
-    moveFile(tmp, target)
+    let tmp = path & ".tmp"
+    writeFile(tmp, this.stateJson())
+    moveFile(tmp, path)
   except CatchableError:
-    log "Failed to write the state to " & target & ": " & getCurrentExceptionMsg(), lvlError
+    log "Failed to write the state to " & path & ": " & getCurrentExceptionMsg(), lvlError

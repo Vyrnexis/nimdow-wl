@@ -4,8 +4,7 @@ import
   os,
   net,
   selectors,
-  strutils,
-  strformat
+  strutils
 
 import
   nimdowpkg/wm/windowmanager,
@@ -16,32 +15,52 @@ import
   nimdowpkg/wm/commands,
   nimdowpkg/sys/spawn,
   nimdowpkg/sys/session,
+  nimdowpkg/sys/restart,
   nimdowpkg/sys/logger
 
-proc handleCommand(str: string, windowmanager: WindowManager) =
+from parsetoml import TomlTable
+
+proc handleCommand(message: string, windowmanager: WindowManager): tuple[ok: bool, text: string] =
   ## Runs the action for an IPC message: `nimdow-ipc <command> [argument]`.
   ## The argument (e.g. a tag number for `goToTag`) is passed as the key.
   ## It is everything after the command, whitespace included (a status text,
-  ## a path).
-  let split = str.split(' ', maxsplit = 2)
-  if split.len < 2:
-    log "Not enough arguments.", lvlWarn
-    return
-
-  if split[0] != ipcPrefix:
-    log fmt"Commands must be prefixed with {ipcPrefix}", lvlWarn
-    return
-
+  ## a path). Returns the reply: output, or the problems that were logged.
+  let parts = message.split(' ', maxsplit = 2)
+  if parts.len < 2 or parts[0] != ipcPrefix:
+    return (false, "malformed command")
   let
-    command = split[1].toLower()
-    arg = if split.len > 2: split[2] else: ""
-  if command == $wmcStatus:
-    if windowmanager.setStatus(arg):
-      windowmanager.markDirty()
-    return
+    command = parseCommand(parts[1])
+    arg = if parts.len > 2: parts[2] else: ""
+  if command.isNone:
+    return (false, "unknown command \"" & parts[1] & "\"")
+  if command.get == wmcDumpState and arg.len == 0:
+    return (true, windowmanager.stateJson())
 
-  if parseCommand(command).isSome:
-    windowmanager.runIpcAction(command, arg)
+  let problems = collectProblems:
+    if command.get == wmcStatus:
+      if windowmanager.setStatus(arg):
+        windowmanager.markDirty()
+    else:
+      windowmanager.runIpcAction(command.get, arg)
+  (problems.len == 0, problems.join("\n"))
+
+proc serveClient(ipcSocket: Socket, windowmanager: WindowManager) =
+  ## Handles one command of the command line client. Whatever goes wrong in
+  ## there must not take the window manager down.
+  var client: Socket
+  try:
+    ipcSocket.accept(client, flags = {})
+  except CatchableError:
+    # The client went away (or nothing is pending after all).
+    return
+  try:
+    let reply = handleCommand(client.recvMessage(), windowmanager)
+    client.sendReply(reply.ok, reply.text)
+  except Exception:
+    log "IPC command failed: " & getCurrentExceptionMsg(), lvlError
+    client.sendReply(false, getCurrentExceptionMsg())
+  finally:
+    client.close()
 
 proc fatal(msg: string) {.noreturn.} =
   stderr.writeLine msg
@@ -78,67 +97,10 @@ proc installQuitHandlers(): cint =
   discard sigaction(SIGHUP, sa)
   return fds[0]
 
-when isMainModule:
-  if not cli.handleCommandLineParams():
-    quit()
-
-  let loadedConfig = newConfig()
-
-  # Falls back to the built-in default config if the user's file is broken,
-  # unless the file was given with --config: then a broken file is fatal.
-  let explicitConfig = configloader.configLoc
-  let configTable =
-    try:
-      loadConfigFile(strict = explicitConfig.len > 0)
-    except Exception:
-      fatal "Failed to load config \"" & explicitConfig & "\": " & getCurrentExceptionMsg()
-
-  let quitFd = installQuitHandlers()
-
-  var nimdow: WindowManager
-  try:
-    nimdow = newWindowManager(loadedConfig, configTable)
-  except CatchableError:
-    fatal getCurrentExceptionMsg()
-
-  # Only set once the IPC socket exists: the socket file is removed on exit.
-  var ipcSocket: Socket
-
-  addExitProc(proc() =
-    if ipcSocket != nil:
-      discard tryRemoveFile(ipc.socketLoc)
-    # The session helpers are waited for: no reaper then.
-    discard signal(SIGCHLD, SIG_DFL)
-    stopSession()
-  )
-
-  log "Starting nimdow-wl " & version
-
-  # Listen before anything is started, so early clients can already connect.
-  # IPC is optional: without it nimdow-wl runs, but cannot be controlled from
-  # the command line.
-  var ipcSocketFd = -1
-  try:
-    ipcSocket = ipc.initIPCSocket()
-    ipcSocketFd = ipcSocket.getFd().int
-  except CatchableError:
-    log "IPC disabled, could not create the socket: " & getCurrentExceptionMsg(), lvlError
-
-  # Export the display to systemd/D-Bus and start XDG autostart. Runs before
-  # the child reaper is installed: the helpers are waited for.
-  startSession()
-
-  # Reap spawned processes (autostart and key bindings).
-  installChildReaper()
-
-  nimdow.startTray()
-
-  try:
-    loadedConfig.runAutostartCommands(configTable)
-  except Exception:
-    log getCurrentExceptionMsg(), lvlError
-
+proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
+  ## Runs until a quit signal. Without IPC `ipcSocket` is nil.
   let
+    ipcSocketFd = if ipcSocket != nil: ipcSocket.getFd().int else: -1
     selector = newSelector[int]()
     display = nimdow.display
     displayFd = display.fd().int
@@ -160,7 +122,7 @@ when isMainModule:
   while not quitRequested:
     # Standard libwayland read protocol: dispatch whatever is queued, flush our
     # requests, wait for the sockets, then read and dispatch.
-    prepareRead(display)
+    if not display.prepareRead(): fatal "failed to dispatch Wayland events"
 
     var flushed = true
     if display.flush() < 0:
@@ -219,20 +181,7 @@ when isMainModule:
       display.cancelRead()
 
     if ipcReadable:
-      var client: Socket
-      try:
-        ipcSocket.accept(client, flags = {})
-      except CatchableError:
-        # The client went away (or nothing is pending after all).
-        client = nil
-      if client != nil:
-        try:
-          let received = client.recvMessage()
-          handleCommand(received, nimdow)
-        except CatchableError:
-          log "IPC command failed: " & getCurrentExceptionMsg(), lvlError
-        finally:
-          client.close()
+      ipcSocket.serveClient(nimdow)
 
     # Always processed (not only when readable): sd-bus may have queued
     # messages or timeouts, and due refetches run here. Never blocks.
@@ -242,6 +191,77 @@ when isMainModule:
     nimdow.fireTimers()
 
     if display.dispatchPending() < 0: fatal "failed to dispatch Wayland events"
+
+when isMainModule:
+  if not cli.handleCommandLineParams():
+    quit()
+  readRestartState()
+
+  let loadedConfig = newConfig()
+
+  # Falls back to the built-in default config if the user's file is broken,
+  # unless the file was given with --config: then a broken file is fatal.
+  let explicitConfig = configloader.configLoc
+  if explicitConfig.len == 0:
+    configloader.configLoc = findConfigPath()
+  var configTable: TomlTable
+  let problems = collectProblems:
+    try:
+      configTable = loadConfigFile(strict = explicitConfig.len > 0)
+    except Exception:
+      fatal "Failed to load config \"" & explicitConfig & "\": " & getCurrentExceptionMsg()
+
+  let quitFd = installQuitHandlers()
+
+  var nimdow: WindowManager
+  try:
+    nimdow = newWindowManager(loadedConfig, configTable, problems)
+  except CatchableError:
+    fatal getCurrentExceptionMsg()
+
+  # Only set once the IPC socket exists: the socket file is removed on exit.
+  var ipcSocket: Socket
+
+  addExitProc(proc() =
+    if ipcSocket != nil:
+      discard tryRemoveFile(ipc.socketLoc)
+    stopSessionPrograms()
+    # The session helpers are waited for: no reaper then.
+    discard signal(SIGCHLD, SIG_DFL)
+    stopSession()
+  )
+
+  log "Starting nimdow-wl " & version
+
+  # Listen before anything is started, so early clients can already connect.
+  # IPC is optional: without it nimdow-wl runs, but cannot be controlled from
+  # the command line.
+  try:
+    ipcSocket = ipc.initIPCSocket()
+  except CatchableError:
+    log "IPC disabled, could not create the socket: " & getCurrentExceptionMsg(), lvlError
+
+  # Export the display to systemd/D-Bus and start XDG autostart. Runs before
+  # the child reaper is installed: the helpers are waited for.
+  startSession(resume = restarted())
+
+  # Reap spawned processes (autostart and key bindings).
+  installChildReaper()
+
+  nimdow.startTray()
+
+  if not restarted():
+    try:
+      loadedConfig.runAutostartCommands(configTable)
+    except Exception:
+      log getCurrentExceptionMsg(), lvlError
+
+  # From here on a crash restarts nimdow-wl: without it the session is unusable.
+  armRestart()
+  try:
+    nimdow.runEventLoop(ipcSocket, quitFd)
+  except Exception:
+    crashed("the event loop")
 
   log "Shutting down"
   quit(0)

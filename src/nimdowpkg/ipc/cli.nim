@@ -1,14 +1,11 @@
 import
   os,
-  net,
-  strutils,
-  strformat
+  strutils
 
 import
   ipc,
   ../config/configloader,
-  ../wm/commands,
-  ../sys/logger
+  ../wm/commands
 
 const nimbleFile = staticRead("../../../nimdow.nimble")
   ## The single source of the version.
@@ -26,44 +23,70 @@ proc nimbleVersion(nimble: string): string =
 const version* = "v" & nimbleVersion(nimbleFile)
 const commit* = getEnv("LATEST_COMMIT")
 
-proc handleWMCommand(commandStr: string): bool =
-  ## Returns if the command was sent.
-  var socket: Socket
+const usage = """
+Usage: nimdow-wl [OPTION]             start the window manager (inside River: river -c nimdow-wl)
+       nimdow-wl [--]COMMAND [ARG]    control the running instance
+
+Options:
+  -h, --help                show this help
+  -v, --version             show the version
+  -c, --config FILE         start with another config file
+
+Commands:
+  --status TEXT             set the status text of the bar
+  --reload-config           reload the config file and print its problems
+  --dump-state [FILE]       print the state as JSON (or write it to FILE)
+  --go-to-tag N             view tag N (1-9)
+  --CONTROL [N]             any control that can be bound to a key
+
+Controls:
+$1
+Case, dashes and underscores do not matter: --goToTag 3 and gototag 3 are the same.
+The exit status is 1 when the command failed. See nimdow-wl(1) for the details."""
+
+proc controlList(): string =
+  ## The control names, wrapped to the terminal width.
+  var line = " "
+  for command in WMCommand:
+    if command in {wmcStatus, wmcDumpState}:
+      continue
+    let name = command.dashedName
+    if line.len + 1 + name.len > 90:
+      result.add line & "\n"
+      line = " "
+    line.add " " & name
+  result.add line & "\n"
+
+proc fail(message: string) {.noreturn.} =
+  stderr.writeLine "nimdow-wl: " & message
+  quit(1)
+
+proc runCommand(command: WMCommand, arguments: seq[string]) =
+  ## Has the running instance run the command and prints its reply.
+  var reply: tuple[ok: bool, text: string]
   try:
-    socket = connectToRunning()
+    reply = request((@[ipcPrefix, $command] & arguments).join(" "))
   except CatchableError:
-    log "Failed to connect to live socket: " & getCurrentExceptionMsg(), lvlError
-    return false
+    fail getCurrentExceptionMsg()
+  if not reply.ok:
+    fail reply.text
+  if reply.text.len > 0:
+    echo reply.text
 
-  let message = fmt"{ipcPrefix} {commandStr}"
-  let success = socket.trySend(message)
-  if not success:
-    log "Failed to send message to socket", lvlError
-
-  socket.close()
-  return success
-
-proc handleSpecialCommand(strArr: seq[string]): bool =
+proc handleOption(option: string, arguments: seq[string]): bool =
   ## Returns if nimdow-wl execution should continue.
-  if strArr.len < 1:
+  case option.toLowerAscii
+  of "h", "help":
+    echo usage % controlList()
+  of "v", "version":
+    echo "nimdow-wl ", version, (if commit.len > 0: " - Commit " & commit else: "")
+  of "c", "config":
+    if arguments.len == 0:
+      fail "--config needs a file: nimdow-wl --config FILE"
+    configloader.configLoc = arguments[0]
     return true
-
-  case strArr[0]:
-    of "v", "version":
-      if commit.len > 0:
-        echo fmt"nimdow-wl {version} - Commit {commit}"
-      else:
-        echo fmt"nimdow-wl {version}"
-    of "c", "config":
-      if strArr.len < 2:
-        log "config needs a path: nimdow-wl --config <path>", lvlError
-        quit(1)
-      configloader.configLoc = strArr[1]
-      return true
-    else:
-      log "Unknown command: " & strArr[0], lvlError
-      quit(1)
-  return false
+  else:
+    fail "unknown command \"" & option & "\"; see nimdow-wl --help"
 
 proc parseArguments(args: seq[string]): seq[string] =
   ## The command (leading dashes dropped, "--name=value" and "--name:value" split)
@@ -93,20 +116,16 @@ proc parseArguments(args: seq[string]): seq[string] =
 proc handleCommandLineParams*(): bool =
   ## Executes actions based on cli params.
   ## Returns if nimdow-wl is intended to be ran normally.
-  ## Exits with code 1 when the command cannot be sent or is unknown.
-  var strArr = parseArguments(commandLineParams())
-
-  # The running instance has another working directory: send an absolute path.
-  if strArr.len > 1 and strArr[0].toLowerAscii == "dumpstate":
-    strArr[1] = absolutePath(strArr[1])
-
-  if strArr.len == 0:
+  ## Exits with code 1 when the command failed or is unknown.
+  var args = parseArguments(commandLineParams())
+  if args.len == 0:
     return true
 
-  let commandStr = strArr.join(" ")
-  # The first param must be a valid command to be sent.
-  if parseCommand(strArr[0].toLowerAscii).isSome:
-    if not handleWMCommand(commandStr):
-      quit(1)
-    return false
-  return handleSpecialCommand(strArr)
+  let command = parseCommand(args[0])
+  if command.isNone:
+    return handleOption(args[0], args[1 .. ^1])
+
+  # The running instance has another working directory: send an absolute path.
+  if command.get == wmcDumpState and args.len > 1:
+    args[1] = absolutePath(args[1])
+  runCommand(command.get, args[1 .. ^1])

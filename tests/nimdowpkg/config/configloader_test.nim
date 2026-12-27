@@ -1,12 +1,15 @@
 import
   nimtest,
+  options,
   os,
   parsetoml,
+  sequtils,
   sets,
   strutils,
   tables,
   config/configloader,
   config/keys,
+  sys/logger,
   wm/clientlist,
   wm/commands
 
@@ -104,9 +107,9 @@ describe "Config loading":
       assert setting[] == b.tagSettings[id][]
     assert (fromFile.loggingEnabled, fromFile.trayEnabled, fromFile.trayMonitor,
       fromFile.trayIconTheme, fromFile.lockCommand, fromFile.hotkeyOverlayAtStartup,
-      fromFile.reverseTagScrolling) == (builtIn.loggingEnabled, builtIn.trayEnabled,
+      fromFile.reverseTagScrolling, fromFile.focusFollowsMouse) == (builtIn.loggingEnabled, builtIn.trayEnabled,
       builtIn.trayMonitor, builtIn.trayIconTheme, builtIn.lockCommand,
-      builtIn.hotkeyOverlayAtStartup, builtIn.reverseTagScrolling)
+      builtIn.hotkeyOverlayAtStartup, builtIn.reverseTagScrolling, builtIn.focusFollowsMouse)
 
   it "ignores settings and controls that were removed":
     let config = loaded """
@@ -284,6 +287,84 @@ describe "Config settings":
     """
     assert config.monitorSettings.len == 1
     assert config.monitorSettings.hasKey(2)
+
+  it "takes monitor settings by output name, then by number, then the defaults":
+    let config = loaded """
+    [settings]
+
+    [monitors.2.tags.2]
+    displayString = "two"
+
+    [monitors.DP-1.tags.2]
+    displayString = "named"
+    """
+    proc tag2(id: int, name: string): string =
+      config.settingsFor(id, name).tagSettings[2].displayString
+    assert config.monitorSettings.len == 1
+    assert tag2(2, "DP-1") == "named"
+    assert tag2(2, "HDMI-A-1") == "two"
+    assert tag2(1, "") == "2"
+
+  it "repeats the adjusting controls, unless told otherwise":
+    let config = newConfig()
+    for command in [wmcMoveFloatingLeft, wmcMoveFloatingRight, wmcFocusNext, wmcGoToTag]:
+      config.configureAction($command, noop)
+    config.load parseConfig """
+    [controls.moveFloatingLeft]
+    keys = [ "a" ]
+
+    [controls.moveFloatingRight]
+    keys = [ "b" ]
+    repeat = false
+
+    [controls.focusNext]
+    keys = [ "c" ]
+    repeat = true
+
+    [controls.goToTag]
+    keys = [ "d" ]
+
+    [[startProcess]]
+    command = "true"
+    keys = [ "e" ]
+
+    [[startProcess]]
+    command = "true"
+    keys = [ "f" ]
+    repeat = true
+    """
+    for (key, repeat) in {"a": true, "b": false, "c": true, "d": false, "e": false, "f": true}:
+      assert config.bindings[(key, 0'u32)].repeat == repeat, key
+
+  it "accepts click region 0 and does not bind an entry with a bad region":
+    let config = loaded """
+    [[startProcess]]
+    command = "true"
+    clickRegion = 0
+
+    [[startProcess]]
+    command = "true"
+    clickRegion = -1
+    keys = [ "x" ]
+    """
+    assert config.regionClickActionTable.len == 1
+    assert config.regionClickActionTable.hasKey(0)
+    assert config.keyComboTable.len == 0
+
+  it "reports the problems it finds":
+    let problems = collectProblems:
+      discard loaded """
+      [input.keyboard]
+      layuot = "us"
+
+      [settings]
+      barHeight = "x"
+      """
+    assert problems.len == 2, $problems
+    assert problems.anyIt("layuot" in it)
+    let none = collectProblems:
+      discard loaded ""
+    assert none.len == 0
 
   it "does not let a startProcess command replace the control of the same name":
     var killed = 0
@@ -545,6 +626,18 @@ describe "Input settings":
     assert input.touchpad.scrollMethod.isNone
     assert input.touchpad.naturalScroll == some(true)
     assert input.mouse.accelSpeed.isNone and input.mouse.accelProfile.isNone
+
+  it "rejects NaN and extreme repeat values":
+    let config = loaded """
+    [input.keyboard]
+    repeatRate = 2000000000
+    repeatDelay = 600
+    [input.mouse]
+    accelSpeed = nan
+    """
+    assert config.input.keyboard.repeatRate.get(0) <= 1000
+    assert config.input.keyboard.repeatDelay == some(600)
+    assert config.input.mouse.accelSpeed.isNone
 
   it "ignores keys of the other device kind and non-table sections":
     let input = loaded("""

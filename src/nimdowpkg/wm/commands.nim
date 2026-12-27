@@ -1,4 +1,5 @@
 import
+  std/enumutils,
   options,
   strutils
 
@@ -43,7 +44,7 @@ type
     wmcDecreaseMasterWidth = "decreasemasterwidth"
     wmcMoveWindowToScratchpad = "movewindowtoscratchpad"
     wmcPopScratchpad = "popscratchpad"
-    wmcRotateclients = "rotateclients"
+    wmcRotateClients = "rotateclients"
     wmcToggleStatusBar = "togglestatusbar"
     wmcStatus = "status"
     wmcDumpState = "dumpstate"
@@ -51,9 +52,17 @@ type
     wmcLockSession = "locksession"
     wmcToggleHotkeyOverlay = "togglehotkeyoverlay"
 
-proc parseCommand*(command: string): Option[WMCommand] =
-  try:
-    return some(parseEnum[WMCommand](command))
-  except ValueError:
-    return none[WMCommand]()
+proc parseCommand*(name: string): Option[WMCommand] =
+  ## The control with this name. Case, dashes and underscores do not matter:
+  ## "goToTag", "go-to-tag" and "gototag" are the same.
+  let plain = name.toLowerAscii.multiReplace(("-", ""), ("_", ""))
+  for command in WMCommand:
+    if $command == plain:
+      return some(command)
 
+proc dashedName*(command: WMCommand): string =
+  ## As shown by `--help`: wmcGoToTag is "go-to-tag".
+  for c in command.symbolName["wmc".len .. ^1]:
+    if c.isUpperAscii and result.len > 0:
+      result.add '-'
+    result.add c.toLowerAscii

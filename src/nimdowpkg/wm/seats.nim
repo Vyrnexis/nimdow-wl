@@ -1,9 +1,10 @@
 import
-  std/[tables, math],
+  std/[tables, math, options, monotimes, times],
   parsetoml,
   types,
   actions,
   windows,
+  inputconfig,
   clientlist,
   monitor,
   area,
@@ -18,11 +19,56 @@ import
 # Seats and key bindings
 # ---------------------------------------------------------------------------
 
+proc isActive*(this: WindowManager, combo: KeyCombo): bool =
+  not this.locked or combo in this.config.whileLockedCombos
+
+proc holdKey(this: WindowManager, combo: KeyCombo) =
+  ## A key was pressed: starts repeating its action if it is one that repeats.
+  let keyboard = this.config.input.keyboard
+  this.heldCombo.reset()
+  if this.config.bindings.getOrDefault(combo).repeat and
+      keyboard.repeatRate.get(DefaultRepeatRate) > 0:
+    this.heldCombo = some(combo)
+    this.heldDue = getMonoTime() +
+      initDuration(milliseconds = keyboard.repeatDelay.get(DefaultRepeatDelay))
+
+proc repeatTimeoutMs*(this: WindowManager): int =
+  ## Event loop timeout for the held key (-1: none).
+  if this.heldCombo.isNone:
+    return -1
+  # Rounded up, so that the loop does not spin during the last millisecond.
+  max(0, int((this.heldDue - getMonoTime()).inMicroseconds + 999) div 1000)
+
+proc repeatHeldKey*(this: WindowManager): bool =
+  ## Runs the held key's action again when it is due (in the next manage
+  ## sequence, which the caller has to ask for if this returns true).
+  if this.heldCombo.isNone or getMonoTime() < this.heldDue:
+    return false
+  let rate = this.config.input.keyboard.repeatRate.get(DefaultRepeatRate)
+  if rate == 0 or not this.isActive(this.heldCombo.get):
+    this.heldCombo.reset()
+    return false
+  this.heldDue = getMonoTime() + initDuration(microseconds = 1_000_000 div rate)
+  # Skipped while River has not run the last one yet.
+  if this.pressedCombos.len > 0:
+    return false
+  this.pressedCombos.add this.heldCombo.get
+  return true
+
 proc xkbBindingPressed(data: pointer, obj: RiverXkbBindingV1) {.cdecl.} =
-  wm.pressedCombos.add cast[XkbBinding](data).combo
+  let combo = cast[XkbBinding](data).combo
+  wm.pressedCombos.add combo
+  wm.holdKey(combo)
+
+proc xkbBindingReleased(data: pointer, obj: RiverXkbBindingV1) {.cdecl.} =
+  if wm.heldCombo == some(cast[XkbBinding](data).combo):
+    wm.heldCombo.reset()
 
 var xkbBindingListener = river_xkb_binding_v1_noop_listener()
 xkbBindingListener.pressed = xkbBindingPressed
+xkbBindingListener.released = xkbBindingReleased
+# Another key was pressed meanwhile.
+xkbBindingListener.stop_repeat = xkbBindingReleased
 
 proc pointerBindingPressed(data: pointer, obj: RiverPointerBindingV1) {.cdecl.} =
   let binding = cast[PointerBinding](data)
@@ -38,6 +84,7 @@ const
 const EscapeCombo* = ("Escape", 0'u32)
 
 proc destroyBindings(seat: Seat) =
+  wm.heldCombo.reset() # Its release event would be lost.
   if seat.escapeBinding != nil:
     river_xkb_binding_v1_destroy(seat.escapeBinding.obj)
     GC_unref seat.escapeBinding
@@ -51,9 +98,6 @@ proc destroyBindings(seat: Seat) =
     river_pointer_binding_v1_destroy(binding.obj)
     GC_unref binding
   seat.pointerBindings.setLen 0
-
-proc isActive*(this: WindowManager, combo: KeyCombo): bool =
-  not this.locked or combo in this.config.whileLockedCombos
 
 proc applyLock(this: WindowManager, seat: Seat) =
   ## Enables or disables the existing bindings for the lock state.
@@ -133,7 +177,9 @@ proc seatWindowInteraction(data: pointer, obj: RiverSeatV1, window: RiverWindowV
   cast[Seat](data).interacted = window
 
 proc seatPointerEnter(data: pointer, obj: RiverSeatV1, window: RiverWindowV1) {.cdecl.} =
-  cast[Seat](data).hovered = window
+  let seat = cast[Seat](data)
+  seat.hovered = window
+  seat.hoverPending = true
 
 proc seatPointerLeave(data: pointer, obj: RiverSeatV1) {.cdecl.} =
   cast[Seat](data).hovered = nil
@@ -262,10 +308,21 @@ proc handleBarClicks*(this: WindowManager) =
 # ---------------------------------------------------------------------------
 
 proc selectClient*(this: WindowManager, client: Client) =
+  if client == nil:
+    return
   let monitor = this.monitorOf(client)
   if monitor != nil:
     this.selectedMonitor = monitor
     monitor.setSelectedClient(client)
+
+proc focusHovered*(this: WindowManager, seat: Seat) =
+  ## `focusFollowsMouse`: focuses the window the pointer was moved onto. A window
+  ## that merely appeared under a resting pointer has to wait for a motion.
+  if not seat.hoverPending or not seat.pointerChanged:
+    return
+  seat.hoverPending = false
+  if seat.hovered != nil and seat.op == prNone:
+    this.selectClient(seat.hovered.clientOf)
 
 proc startSeatOp*(
   this: WindowManager, seat: Seat, client: Client, kind: PointerRequestKind, edges: uint32

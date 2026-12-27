@@ -240,8 +240,11 @@ proc assignUnassigned*(this: WindowManager) =
       client.ruleApplied = rule != nil
       client.placedAt = getMonoTime()
       client.borderWidth = this.config.windowSettings.borderWidth
-      if rule != nil and rule.monitorID in 1 .. this.sortedMonitors().len:
-        monitor = this.sortedMonitors()[rule.monitorID - 1]
+      if rule != nil:
+        if rule.monitorID in 1 .. this.sortedMonitors().len:
+          monitor = this.sortedMonitors()[rule.monitorID - 1]
+        elif rule.monitorName.len > 0:
+          monitor = this.monitorNamed(rule.monitorName, default = monitor)
       client.area = (monitor.area.x, monitor.area.y, 0.uint, 0.uint)
 
       if rule != nil:
@@ -265,6 +268,12 @@ proc assignUnassigned*(this: WindowManager) =
     else:
       # From a removed output: it keeps its tags that exist here, and a
       # floating client its position relative to the monitor (see `syncOutputs`).
+      let home = this.monitorNamed(client.homeOutput)
+      if home != nil:
+        monitor = home
+        client.homeOutput = ""
+        if client.isFloating:
+          client.area = client.homeArea
       let tagIDs = client.tagIDs * {1.TagID .. monitor.tags.len.TagID}
       client.tagIDs = tagIDs
       monitor.addClient(client, tagIDs.len == 0)
@@ -272,7 +281,7 @@ proc assignUnassigned*(this: WindowManager) =
         client.x = client.x + monitor.area.x
         client.y = client.y + monitor.area.y
         if client.width > 0:
-          client.area = clampFloating(client.area, monitor.usableArea(), client.borderWidth)
+          client.area = fitInside(client.area, monitor.usableArea(), client.borderWidth)
   this.unassigned = waiting
   if waiting.len > 0:
     # Nothing else may be going on: have River start another manage sequence.

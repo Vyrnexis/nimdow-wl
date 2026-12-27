@@ -16,15 +16,17 @@ import
 ## are applied when a device is complete (the `done` events), when the keymap is
 ## ready and on config reload. An unset setting is never sent.
 
+# From the header: the number differs between Linux and FreeBSD.
+var F_ADD_SEALS {.importc, header: "<fcntl.h>".}: cint
+
 proc c_free(p: pointer) {.importc: "free", header: "<stdlib.h>".}
 proc wl_proxy_destroy(proxy: pointer) {.importc, cdecl.}
 
 const
-  FAddSeals = 1033.cint
   AllSeals = 15.cint ## F_SEAL_SEAL | SHRINK | GROW | WRITE
-  # River's defaults, for the one of repeatRate/repeatDelay that is not set.
-  DefaultRepeatRate = 25
-  DefaultRepeatDelay = 600
+  # River's defaults, for repeatRate and repeatDelay when they are not set.
+  DefaultRepeatRate* = 25
+  DefaultRepeatDelay* = 600
 
 type
   ## The libinput features a device supports and its current values (-1: unknown).
@@ -189,11 +191,13 @@ proc keymapFd(text: cstring): cint =
   let size = text.len
   while done < size:
     let n = write(result, cast[pointer](cast[int](text) + done), size - done)
+    if n < 0 and errno == EINTR:
+      continue
     if n <= 0:
       discard close(result)
       return -1
     done += n
-  discard fcntl(result, FAddSeals, AllSeals)
+  discard fcntl(result, F_ADD_SEALS, AllSeals)
 
 proc newKeymap() =
   ## Compiles the keymap of the configured layout, variant, options and model

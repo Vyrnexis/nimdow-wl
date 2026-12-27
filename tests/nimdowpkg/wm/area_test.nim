@@ -41,3 +41,10 @@ describe "Floating geometry":
     assert wider.width == 340
     let narrower = clampFloating((a.x, a.y, max(a.width.int - 400, 0).uint, a.height), usable, 1)
     assert narrower.width == MinFloatSize.uint
+
+  it "fits a window of a larger monitor completely inside":
+    assert fitInside((100, 100, 300.uint, 200.uint), usable, 1) == (100, 100, 300.uint, 200.uint)
+    let far = fitInside((6640, -50, 300.uint, 200.uint), usable, 1)
+    assert (far.x, far.y) == (1000 - 302, 20)
+    let big = fitInside((10, 10, 3000.uint, 2000.uint), usable, 1)
+    assert big == (0, 20, 998.uint, 578.uint)

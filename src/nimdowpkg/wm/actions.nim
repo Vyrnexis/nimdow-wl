@@ -116,6 +116,11 @@ proc moveClientToMonitor*(
     client.x = destination.area.x + (client.x - start.area.x)
     client.y = destination.area.y + (client.y - start.area.y)
 
+    if client.width > 0:
+      # The destination may be smaller.
+      client.area = fitInside(client.area, destination.usableArea(), client.borderWidth)
+  client.homeOutput = "" # The user chose its monitor.
+
   this.selectedMonitor = destination
   destination.addClient(client)
   if not keepPosition:
@@ -147,6 +152,7 @@ proc popScratchpad(this: WindowManager) =
   if this.scratchpad.len == 0:
     return
   let client = this.scratchpad.pop()
+  client.homeOutput = "" # The user chose its monitor.
   let monitor = this.selectedMonitor
   let settings = this.config.scratchpadSettings
 
@@ -188,7 +194,7 @@ proc applyConfig*(
     this.mapConfigActions()
     if not config.load(configTable) and requireBindings:
       raise newException(ValueError,
-        "Config not reloaded: [controls] is invalid or there are no key bindings")
+        "[controls] is invalid or there are no key bindings")
     logger.enabled = config.loggingEnabled
   except Exception:
     this.config = previous
@@ -197,16 +203,21 @@ proc applyConfig*(
 proc reloadConfig*(this: WindowManager) =
   let oldLoggingEnabled = logger.enabled
 
-  try:
-    # strict: a broken file keeps the running config instead of the defaults.
-    # requireBindings: a config without key bindings could not even be reloaded again.
-    this.applyConfig(
-      newConfig(), configloader.loadConfigFile(strict = true), requireBindings = true
-    )
-  except Exception:
-    # The old config stays active if the new one fails to load.
-    logger.enabled = oldLoggingEnabled
-    log getCurrentExceptionMsg(), lvlError
+  var loaded = false
+  this.configProblems = collectProblems:
+    try:
+      # strict: a broken file keeps the running config instead of the defaults.
+      # requireBindings: a config without key bindings could not even be reloaded again.
+      this.applyConfig(
+        newConfig(), configloader.loadConfigFile(strict = true), requireBindings = true
+      )
+      loaded = true
+    except Exception:
+      # The old config stays active if the new one fails to load.
+      logger.enabled = oldLoggingEnabled
+      log "Config not reloaded: " & getCurrentExceptionMsg(), lvlError
+  this.problemsPending = true
+  if not loaded:
     return
 
   for monitor in this.monitors.mvalues():
@@ -302,7 +313,7 @@ proc perform(this: WindowManager, command: WMCommand, key: string) =
   of wmcDecreaseMasterWidth: this.modMasterWidth(-1)
   of wmcMoveWindowToScratchpad: this.moveWindowToScratchpad()
   of wmcPopScratchpad: this.popScratchpad()
-  of wmcRotateclients: this.selectedMonitor.rotateClients()
+  of wmcRotateClients: this.selectedMonitor.rotateClients()
   of wmcToggleStatusBar: this.selectedMonitor.toggleStatusBar()
   of wmcDumpState: this.dumpState(key) # The key is the output file.
   # Ends the whole River session (killing nimdow alone leaves River running).
@@ -325,22 +336,13 @@ proc mapConfigActions*(this: WindowManager) =
         $command, proc(keyCombo: KeyCombo) = this.perform(command, keyCombo.key)
       )
 
-proc runAction(this: WindowManager, command: string, key: string) =
-  ## Runs a configured action, never letting its failure take the manager down.
-  try:
-    this.config.actionIdentifierTable[command]((key, 0'u32))
-  except CatchableError:
-    log "Action " & command & " failed: " & getCurrentExceptionMsg(), lvlError
-
-proc runIpcAction*(this: WindowManager, command: string, arg: string) =
+proc runIpcAction*(this: WindowManager, command: WMCommand, arg: string) =
   ## Runs the action for an IPC command (`arg` is e.g. a tag number).
-  if not this.config.actionIdentifierTable.hasKey(command):
-    return
   # Most actions work on the selected monitor, which is nil without outputs.
   if this.selectedMonitor == nil and
-     command notin [$wmcReloadConfig, $wmcDumpState, $wmcExitSession]:
-    log "No monitor to run " & command & " on", lvlWarn
+     command notin {wmcReloadConfig, wmcDumpState, wmcExitSession}:
+    log "No monitor to run " & command.dashedName & " on", lvlWarn
     return
-  this.runAction(command, arg)
+  this.perform(command, arg)
   # The state changed outside of a manage sequence: have River start one.
   this.markDirty()

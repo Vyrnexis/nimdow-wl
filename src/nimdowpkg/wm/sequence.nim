@@ -61,12 +61,16 @@ proc manageMenu(this: WindowManager) =
   this.menu.manageTooltip(this.tray, hoverBar, hoverArea)
 
 proc timerTimeoutMs*(this: WindowManager): int =
-  ## Event loop timeout for the menu/tooltip timers (-1: none).
-  if this.menu == nil: -1 else: this.menu.timeoutMs()
+  ## Event loop timeout for the menu, tooltip and key repeat timers (-1: none).
+  result = if this.menu == nil: -1 else: this.menu.timeoutMs()
+  let repeat = this.repeatTimeoutMs()
+  if repeat >= 0 and (result < 0 or repeat < result):
+    result = repeat
 
 proc fireTimers*(this: WindowManager) =
-  ## Starts a manage sequence when a menu/tooltip timer is due.
-  if this.menu != nil and this.menu.checkTimers():
+  ## Starts a manage sequence when a timer is due.
+  let menuDue = this.menu != nil and this.menu.checkTimers()
+  if this.repeatHeldKey() or menuDue:
     this.markDirty()
 
 # ---------------------------------------------------------------------------
@@ -227,6 +231,8 @@ proc onManageStart*(this: WindowManager) =
   # The selected monitor follows the pointer.
   for seat in this.seats:
     if seat.pointerChanged:
+      if this.config.focusFollowsMouse and (this.menu == nil or this.menu.keyboardShell() == nil):
+        this.focusHovered(seat)
       seat.pointerChanged = false
       let monitor = this.monitors.find(seat.pointerX.int, seat.pointerY.int)
       if monitor != nil:
@@ -298,7 +304,7 @@ proc onManageStart*(this: WindowManager) =
        this.isActive(combo):
       try:
         this.config.keyComboTable[combo](combo)
-      except CatchableError:
+      except Exception:
         log "Key action failed: " & getCurrentExceptionMsg(), lvlError
   # A reload in the loop above needs its bindings now.
   this.syncSeats()

@@ -154,12 +154,22 @@ describe "App rules":
     [[appRule]]
     class = "Element"
     instance = "element"
-    monitor = "2"
+    monitor = 0
     tags = [ 1, 9 ]
     """
 
     let toml = parseString(testToml)
     assert parseAppRules(toml.tableVal[]).len == 0
+
+  it "accepts an output name as the monitor":
+    let toml = parseString """
+    [[appRule]]
+    class = "Element"
+    monitor = "DP-1"
+    """
+    let rules = parseAppRules(toml.tableVal[])
+    assert rules.len == 1
+    assert (rules[0].monitorName, rules[0].monitorID) == ("DP-1", -1)
 
   it "skips a rule with an invalid tags array":
     let testToml: string = """

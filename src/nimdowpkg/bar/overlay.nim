@@ -1,5 +1,6 @@
 ## The hotkey overlay: every key binding of the loaded config, listed in
-## sections. `overlayContent` builds the text from the config; `HotkeyOverlay`
+## sections, or what is wrong with that config. `overlayContent` and
+## `problemContent` build the text; `HotkeyOverlay`
 ## shows it as a `river_shell_surface_v1`, drawn with cairo + pango like the bar
 ## (same fonts and colors, fractional scale through wp_viewporter) and closed
 ## by a click. The surface only exists while the overlay is open and is only
@@ -8,7 +9,7 @@
 ## `flush` must only be called during a render sequence.
 
 import
-  std/[tables, strutils, unicode],
+  std/[tables, strutils, unicode, wordwrap, sequtils],
   fonts,
   statusbar,
   types,
@@ -69,7 +70,7 @@ proc info(command: WMCommand): tuple[section: Section, label: string] =
   of wmcDecreaseMasterCount: (secLayout, "Fewer master windows")
   of wmcIncreaseMasterWidth: (secLayout, "Widen master area")
   of wmcDecreaseMasterWidth: (secLayout, "Narrow master area")
-  of wmcRotateclients: (secLayout, "Rotate windows")
+  of wmcRotateClients: (secLayout, "Rotate windows")
   of wmcToggleStatusBar: (secLayout, "Toggle status bar")
   of wmcFocusPreviousMonitor: (secMonitors, "Focus previous monitor")
   of wmcFocusNextMonitor: (secMonitors, "Focus next monitor")
@@ -170,6 +171,22 @@ proc overlayContent(config: Config): seq[OverlaySection] =
     if rows[section].len > 0:
       result.add OverlaySection(title: $section, rows: rows[section])
 
+proc problemContent(problems: seq[string]): seq[OverlaySection] =
+  ## The problems found while loading the config, wrapped.
+  const
+    maxProblems = 15
+    lineLength = 90
+  var rows: seq[OverlayRow]
+  for problem in problems[0 ..< min(problems.len, maxProblems)]:
+    for i, line in problem.wrapWords(lineLength).splitLines().toSeq:
+      rows.add OverlayRow(label: (if i == 0: "• " else: "   ") & line)
+  if problems.len > maxProblems:
+    rows.add OverlayRow(label: "… and " & $(problems.len - maxProblems) & " more")
+  @[
+    OverlaySection(title: "Problems in the config file", rows: rows),
+    OverlaySection(title: "Fix them and reload the config. Escape closes this list.")
+  ]
+
 # ---------------------------------------------------------------------------
 # Layout and drawing
 # ---------------------------------------------------------------------------
@@ -200,6 +217,8 @@ type
     settings: BarSettings
     fonts: FontSet
     sections: seq[OverlaySection]
+    ## It lists the config's problems instead of the key bindings.
+    showsProblems*: bool
     ## Incremented when the content changed.
     gen: int
     ## Nil while closed.
@@ -219,11 +238,14 @@ proc newHotkeyOverlay*(ctx: BarContext): HotkeyOverlay =
 
 proc isOpen*(this: HotkeyOverlay): bool = this.surf != nil
 
-proc setContent*(this: HotkeyOverlay, config: Config, settings: BarSettings) =
+proc setContent*(
+  this: HotkeyOverlay, config: Config, settings: BarSettings, problems: seq[string]
+) =
   this.config = config
   this.settings = settings
   this.fonts = this.ctx.fontSetFor(settings.fonts)
-  this.sections = overlayContent(config)
+  this.showsProblems = problems.len > 0
+  this.sections = if this.showsProblems: problemContent(problems) else: overlayContent(config)
   if this.sections.len == 0:
     # Not a sliver: one row.
     this.sections = @[OverlaySection(title: "No key bindings")]

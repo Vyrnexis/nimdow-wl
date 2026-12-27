@@ -61,11 +61,14 @@ proc bindGlobal*[T](r: Registry, g: Global, iface: var WlInterface,
   let v = min(version, g.version)
   cast[T](wl_registry_bind(r.obj, g.name, addr iface, v))
 
-proc prepareRead*(d: WlDisplay) =
+proc prepareRead*(d: WlDisplay): bool =
   ## Standard libwayland threaded-read preamble: leaves the display ready for
-  ## `readEvents`/`cancelRead`.
+  ## `readEvents`/`cancelRead`. False on a connection error (which would leave
+  ## the queue undispatched forever).
   while wl_display_prepare_read(d) != 0:
-    discard wl_display_dispatch_pending(d)
+    if wl_display_dispatch_pending(d) < 0:
+      return false
+  true
 
 proc flush*(d: WlDisplay): cint = wl_display_flush(d)
 proc readEvents*(d: WlDisplay): cint = wl_display_read_events(d)

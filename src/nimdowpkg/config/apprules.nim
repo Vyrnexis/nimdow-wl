@@ -20,7 +20,9 @@ type
     title*: string
     class*: string
     instance*: string
+    ## The monitor, by position (-1: none) or by output name ("": none).
     monitorID*: int
+    monitorName*: string
     tagIDs*: seq[TagID]
     state*: WindowState
     x*: int
@@ -50,16 +52,18 @@ proc getIntProperty(appRuleTable: TomlTableRef, property: string, default: int =
   ## Returns the integer property if it exists.
   appRuleTable.requireInt(property).get(default)
 
-proc getMonitorID(appRuleTable: TomlTableRef): int =
+proc readMonitor(appRule: AppRule, appRuleTable: TomlTableRef) =
   const propertyName = "monitor"
   if not appRuleTable.hasKey(propertyName):
-    return -1
-
+    return
+  if appRuleTable[propertyName].kind == TomlValueKind.String:
+    appRule.monitorName = appRuleTable[propertyName].stringVal
+    return
   let monitorID = appRuleTable.getIntProperty(propertyName)
   if monitorID < 1:
-    raise newException(Exception, propertyName & " must be a positive integer!")
-
-  return monitorID
+    raise newException(Exception,
+      propertyName & " must be a positive integer or an output name!")
+  appRule.monitorID = monitorID
 
 proc getTagIDs(appRuleTable: TomlTableRef): seq[TagID] =
   const propertyName = "tags"
@@ -109,8 +113,12 @@ proc parseAppRules*(table: TomlTable): seq[AppRule] =
       appRule.title = appRuleTable.getStringProperty("title")
       appRule.class = appRuleTable.getStringProperty("class")
       appRule.instance = appRuleTable.getStringProperty("instance")
-      appRule.monitorID = appRuleTable.getMonitorID()
+      appRule.readMonitor(appRuleTable)
       appRule.tagIDs = appRuleTable.getTagIDs()
+      for pattern in [appRule.title, appRule.class, appRule.instance]:
+        if globChar in pattern.strip(chars = {globChar}):
+          log "appRule " & $(index + 1) & ": \"" & pattern &
+            "\": a * inside the text is taken literally", lvlWarn
       # A rule without a matcher would match every window (the first match wins).
       if appRule.title.len == 0 and appRule.class.len == 0 and appRule.instance.len == 0:
         log "appRule " & $(index + 1) & ": needs a title, class or instance; skipped", lvlWarn

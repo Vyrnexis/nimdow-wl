@@ -1,5 +1,5 @@
 import
-  std/[tables, algorithm],
+  std/[tables, algorithm, options],
   clientlist,
   monitor,
   area,
@@ -14,6 +14,11 @@ import
 type
   Output* = ref object
     obj*: RiverOutputV1
+    ## Bound for the output's name ("DP-1"). `named`: the name has arrived, or
+    ## the compositor does not send one. No monitor is created before.
+    wlOutput*: WlOutput
+    name*: string
+    named*: bool
     x*, y*, width*, height*: int32
     hasGeometry*: bool
     removed*: bool
@@ -50,6 +55,8 @@ type
     escapeOn*: bool
     ## Window under the pointer.
     hovered*: Window
+    ## `hovered` was entered and not yet focused (`focusFollowsMouse`).
+    hoverPending*: bool
     pointerX*, pointerY*: int32
     pointerChanged*: bool
     ## Set by a pointer binding (modKey + button) and handled in the manage sequence.
@@ -74,6 +81,7 @@ type
 
   WindowManager* = ref object
     display*: WlDisplay
+    registry*: Registry
     manager*: RiverWindowManagerV1
     xkbBindings*: RiverXkbBindingsV1
     ## Nil when River does not offer layer shell: layer surfaces are then
@@ -84,6 +92,9 @@ type
     config*: Config
     outputs*: seq[Output]
     monitors*: OrderedTable[MonitorID, Monitor]
+    ## The monitors of removed outputs by output name, for their state (viewed
+    ## tags, layout) when the output returns.
+    lostMonitors*: Table[string, Monitor]
     selectedMonitor*: Monitor
     seats*: seq[Seat]
     ## Clients that are not on any monitor (new, or their monitor went away).
@@ -113,6 +124,9 @@ type
     status*: string
     ## Key combos pressed since the last manage sequence.
     pressedCombos*: seq[KeyCombo]
+    ## The combo repeating while its key is held, and when it runs next.
+    heldCombo*: Option[KeyCombo]
+    heldDue*: MonoTime
     bindingsDirty*: bool
     ## The session is locked (ext-session-lock): the bindings are disabled,
     ## except the `whileLocked` ones. `lockApplied` is what the bindings show.
@@ -120,6 +134,10 @@ type
     ## The hotkey overlay; nil without the bar. `overlayMonitor` is the monitor
     ## it is shown on (nil: closed). `overlayStartupDone`: the
     ## `hotkeyOverlayAtStartup` setting was handled.
+    ## What was wrong with the config when it was last loaded; shown in the
+    ## overlay. `problemsPending`: not shown yet.
+    configProblems*: seq[string]
+    problemsPending*: bool
     overlay*: baroverlay.HotkeyOverlay
     overlayMonitor*: Monitor
     overlayStartupDone*: bool
@@ -179,6 +197,14 @@ proc sortedMonitors*(this: WindowManager): lent seq[Monitor] =
     )
     this.sortedDirty = false
   this.sortedCache
+
+proc monitorNamed*(this: WindowManager, name: string, default: Monitor = nil): Monitor =
+  ## The monitor with this output name ("" matches none).
+  if name.len > 0:
+    for monitor in this.monitors.values():
+      if monitor.name == name:
+        return monitor
+  return default
 
 proc monitorOf*(this: WindowManager, client: Client): Monitor =
   ## The monitor holding the client (nil: none).

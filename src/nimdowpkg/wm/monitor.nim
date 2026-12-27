@@ -18,6 +18,8 @@ export options
 type
   Monitor* = ref object
     id*: MonitorID
+    ## The output's name ("DP-1"); "" when unknown.
+    name*: string
     ## The River output this monitor was built from.
     output*: RiverOutputV1
     area*: Area
@@ -49,16 +51,15 @@ proc newMonitor*(
   id: MonitorID,
   output: RiverOutputV1,
   area: Area,
-  currentConfig: Config
+  currentConfig: Config,
+  name = ""
 ): Monitor =
   result = Monitor()
   result.id = id
+  result.name = name
   result.output = output
   result.area = area
-  if currentConfig.monitorSettings.hasKey(id):
-    result.monitorSettings = currentConfig.monitorSettings[id]
-  else:
-    result.monitorSettings = currentConfig.defaultMonitorSettings
+  result.monitorSettings = currentConfig.settingsFor(id, name)
   result.windowSettings = currentConfig.windowSettings
   result.taggedClients = newTaggedClients()
   result.isStatusBarEnabled = true
@@ -189,10 +190,7 @@ proc setConfig*(this: Monitor, config: Config) =
     oldDefaultWidths.add old.defaultMasterWidthPercentage
 
   this.windowSettings = config.windowSettings
-  if config.monitorSettings.hasKey(this.id):
-    this.monitorSettings = config.monitorSettings[this.id]
-  else:
-    this.monitorSettings = config.defaultMonitorSettings
+  this.monitorSettings = config.settingsFor(this.id, this.name)
 
   this.barHeight = this.reservedBarHeight()
   this.layoutOffset = this.calcLayoutOffset()
@@ -221,6 +219,23 @@ proc setConfig*(this: Monitor, config: Config) =
       client.borderWidth = this.windowSettings.borderWidth
 
   this.doLayout()
+
+proc restoreView*(this, old: Monitor) =
+  ## Takes over the viewed tags and the layout tweaks (master count and width)
+  ## of the monitor this output had before it was removed.
+  this.selectedTags = old.selectedTags
+  this.previousTagID = old.previousTagID
+  this.isStatusBarEnabled = old.isStatusBarEnabled
+  for i, tag in this.tags:
+    let id = i + 1
+    # Unless the config was changed meanwhile.
+    if this.monitorSettings.tagSettings[id].numMasterWindows ==
+        old.monitorSettings.tagSettings[id].numMasterWindows:
+      tag.layout.masterSlots = old.tags[i].layout.masterSlots
+    if tag.layout.defaultWidth == old.tags[i].layout.defaultWidth:
+      # (`updateMonitor` drops the width if the screen width differs.)
+      tag.layout.widthDiff = old.tags[i].layout.widthDiff
+      tag.layout.widthBasis = old.tags[i].layout.widthBasis
 
 proc setSelectedClient*(this: Monitor, client: Client) =
   ## Marks the client as the most recently selected. The selected client of the

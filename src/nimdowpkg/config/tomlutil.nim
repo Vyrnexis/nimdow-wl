@@ -67,7 +67,8 @@ proc getFloat*(table: TomlTableRef, name: string, min, max: float): Option[float
   else:
     log name & " is not a number!", lvlWarn
     return
-  if number < min or number > max:
+  # Written so that NaN is rejected too.
+  if not (number >= min and number <= max):
     log name & " must be between " & $min & " and " & $max & "!", lvlWarn
   else:
     result = some(number)

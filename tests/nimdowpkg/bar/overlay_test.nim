@@ -119,3 +119,16 @@ describe "Hotkey overlay content":
     let config = newConfig()
     config.load(parseConfig "[settings]\nhotkeyOverlayAtStartup = true")
     assert config.hotkeyOverlayAtStartup
+
+describe "Config problems panel":
+
+  it "lists the problems, wrapped and limited":
+    var problems = @["short", "word ".repeat(40)]
+    let few = problemContent(problems)
+    assert few[0].rows[0].label == "• short"
+    assert few[0].rows.len > 3
+    for row in few[0].rows:
+      assert row.label.len < 100
+    for i in 1 .. 30:
+      problems.add "p" & $i
+    assert problemContent(problems)[0].rows[^1].label == "… and 17 more"

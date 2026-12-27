@@ -50,3 +50,16 @@ describe "Monitor layout tag":
     m.toggleTags(TagID(1))
     assert m.selectedTags.len == 2
     assert m.taggedClients.findFirstSelectedTag().id == 2
+
+describe "Monitor of a returning output":
+
+  it "gets its tags and layout tweaks back":
+    let old = newTestMonitor()
+    old.toggleTags(TagID(3))
+    old.toggleTags(TagID(1))
+    old.tags[2].layout.masterSlots = 4
+    let m = newTestMonitor()
+    m.restoreView(old)
+    assert m.selectedTags.len == 1 and 3 in m.selectedTags
+    assert m.tags[2].layout.masterSlots == 4
+    assert m.tags[1].layout.masterSlots == newTestMonitor().tags[1].layout.masterSlots

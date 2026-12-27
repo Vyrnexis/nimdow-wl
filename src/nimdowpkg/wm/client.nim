@@ -24,6 +24,10 @@ type
     ## The monitor whose client list holds this client (0: none).
     monitorID*: int
     tagIDs*: set[TagID]
+    ## The output (its name) the client was on when that was removed, and its
+    ## floating area relative to it: it moves back when the output returns.
+    homeOutput*: string
+    homeArea*: Area
     # Desired state. Event handlers and actions only change these fields;
     # they are flushed to River during the next manage/render sequence.
     area*: Area

@@ -11,10 +11,23 @@ var
   ## Opening the log file failed: not retried on every message.
   openFailed: bool
   enabled*: bool = false
+  ## While positive, warnings and errors are also kept in `problems`.
+  collecting: int
+  problems: seq[string]
 
 proc writeLog(module, message: string, level: Level) =
   let line = "[$# $#][$#]: $#" % [getDateStr(), getClockStr(), module, message]
-  echo "$# $#" % [LevelNames[level], line]
+  let output = "$# $#" % [LevelNames[level], line]
+  if collecting > 0 and level >= lvlWarn:
+    problems.add message
+  # A closed terminal or a full disk must not take the window manager down.
+  try:
+    if level >= lvlWarn:
+      stderr.writeLine output
+    else:
+      echo output
+  except IOError:
+    discard
 
   if enabled:
     if logger == nil and not openFailed:
@@ -27,10 +40,13 @@ proc writeLog(module, message: string, level: Level) =
         echo err
 
     if logger != nil:
-      logger.log(level, line)
-      # Warnings and errors are flushed at once, so they survive a crash.
-      if level >= lvlWarn:
-        logger.file.flushFile()
+      try:
+        logger.log(level, line)
+        # Warnings and errors are flushed at once, so they survive a crash.
+        if level >= lvlWarn:
+          logger.file.flushFile()
+      except IOError:
+        discard
 
 template log*(message: string, level: Level = lvlInfo) =
   ## Debug messages are only formatted (the message is not even evaluated) and
@@ -38,3 +54,25 @@ template log*(message: string, level: Level = lvlInfo) =
   if level != lvlDebug or enabled:
     const module = instantiationInfo().filename[0 .. ^5]
     writeLog(module, message, level)
+
+proc startCollecting*(): int =
+  ## See `collectProblems`.
+  inc collecting
+  problems.len
+
+proc stopCollecting*(start: int): seq[string] =
+  result = problems[start .. ^1]
+  dec collecting
+  if collecting == 0:
+    problems.setLen 0
+
+template collectProblems*(body: untyped): seq[string] =
+  ## Runs `body` and returns the warnings and errors it logged, to show them to
+  ## the user (a command's reply, the config problems panel). Calls may nest.
+  let start = startCollecting()
+  var found: seq[string]
+  try:
+    body
+  finally:
+    found = stopCollecting(start)
+  found

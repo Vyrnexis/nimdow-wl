@@ -51,13 +51,15 @@ nimdow-wl builds on FreeBSD 14 and newer. This port is new: it is compiled and u
 little use in a real session, so please report problems.
 
 ```sh
-pkg install nim nimble git pkgconf wayland libxkbcommon cairo pango librsvg2 basu river
-nimble install -d
-nimble release
+pkg install nim git pkgconf wayland libxkbcommon cairo pango librsvg2 basu river
+git clone -b v0.7.2 https://github.com/NimParsers/parsetoml ../parsetoml
+nim c -d:release --path:../parsetoml/src -o:bin/nimdow-wl src/nimdow.nim
 ```
 
+(There is no package of nimble, which fetches parsetoml elsewhere.)
+
 - The tray talks D-Bus through [basu](https://sr.ht/~emersion/basu/), which has the sd-bus API without systemd.
-  Without basu, build with `nim c -d:release -d:noTray -o:bin/nimdow-wl src/nimdow.nim`, which leaves the tray out.
+  Without basu, add `-d:noTray`, which leaves the tray out.
 - Install the files of the table above below `/usr/local`, except for the two in `systemd/`. The system config
   is searched in `/usr/local/etc/xdg` and `/etc/xdg`.
 - River needs a seat (`seatd` or `consolekit2`) and `XDG_RUNTIME_DIR`. For the tray, start it in a D-Bus session:

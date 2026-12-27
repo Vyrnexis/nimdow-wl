@@ -37,14 +37,17 @@ jobs:
         with:
           usesh: true
           prepare: |
-            pkg install -y nim nimble git pkgconf wayland libxkbcommon cairo pango librsvg2 basu
+            pkg install -y nim git pkgconf wayland libxkbcommon cairo pango librsvg2 basu
           run: |
             set -e
             git config --global --add safe.directory "$PWD"
-            export PATH="$HOME/.nimble/bin:$PATH"
-            nimble install -d -y
-            nim c -o:bin/nimdow-wl src/nimdow.nim
-            nim c -d:noTray -o:bin/nimdow-wl-notray src/nimdow.nim
+            # There is no nimble package: the dependencies are passed by path.
+            git clone -q --depth 1 -b v0.7.2 https://github.com/NimParsers/parsetoml deps/parsetoml
+            git clone -q --depth 1 https://github.com/avahe-kellenberger/nimtest deps/nimtest
+            nim="nim c --hints:off --path:$PWD/deps/parsetoml/src --path:$PWD/deps/nimtest"
+            $nim -o:bin/nimdow-wl src/nimdow.nim
+            $nim -d:noTray -o:bin/nimdow-wl-notray src/nimdow.nim
             ./bin/nimdow-wl --version
-            nimble install -y nimtest
-            nimtest
+            for test in $(find tests/nimdowpkg -name '*_test.nim'); do
+              $nim -r -o:bin/unittest "$test"
+            done

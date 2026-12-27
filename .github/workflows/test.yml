@@ -37,7 +37,7 @@ jobs:
         with:
           usesh: true
           prepare: |
-            pkg install -y nim git pkgconf wayland libxkbcommon cairo pango librsvg2 basu
+            pkg install -y nim nimble git pkgconf wayland libxkbcommon cairo pango librsvg2 basu
           run: |
             set -e
             git config --global --add safe.directory "$PWD"

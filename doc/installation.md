@@ -51,7 +51,7 @@ nimdow-wl builds on FreeBSD 14 and newer. This port is new: it is compiled and u
 little use in a real session, so please report problems.
 
 ```sh
-pkg install nim git pkgconf wayland libxkbcommon cairo pango librsvg2 basu river
+pkg install nim nimble git pkgconf wayland libxkbcommon cairo pango librsvg2 basu river
 nimble install -d
 nimble release
 ```

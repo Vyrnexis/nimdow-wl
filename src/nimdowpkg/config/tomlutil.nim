@@ -1,4 +1,5 @@
 import
+  std/editdistance,
   options,
   parsetoml,
   strutils
@@ -9,6 +10,25 @@ import ../sys/logger
 # for a value of the wrong type or out of range and give none for a missing key.
 # The `get*` procs build on them: the error is logged and yields none instead, so
 # the caller keeps its default.
+
+proc didYouMean*(name: string, known: openArray[string]): string =
+  ## ", did you mean "gapSize"?" for the most similar known name, "" if none is close.
+  var
+    best = max(1, name.len div 3) + 1
+    match = ""
+  for candidate in known:
+    let distance = editDistanceAscii(name.toLowerAscii, candidate.toLowerAscii)
+    if distance < best:
+      best = distance
+      match = candidate
+  if match.len > 0:
+    result = ", did you mean \"" & match & "\"?"
+
+proc reportUnknown*(table: TomlTableRef, where: string, known: openArray[string]) =
+  ## Logs the keys of the table that nimdow-wl does not know.
+  for key in table.keys:
+    if key notin known:
+      log where & ": unknown key \"" & key & "\"" & didYouMean(key, known), lvlWarn
 
 proc requireInt*(table: TomlTableRef, name: string, min = int.low): Option[int] =
   ## Raises for a non-integer or for a value below `min`.

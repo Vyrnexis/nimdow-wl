@@ -15,6 +15,8 @@ proc createDefaultTagSettings*(): TagSettings =
   for i in 1..tagCount:
     result[i] = newTagSetting($i, 1, 50)
 
+const knownKeys = ["displayString", "numMasterWindows", "defaultMasterWidthPercentage"]
+
 type TagOverrides = object
   ## The keys a `[tags.*]` table sets; unset keys leave the tag as it is.
   displayString: Option[string]
@@ -22,6 +24,7 @@ type TagOverrides = object
 
 proc parseOverrides(settingsTable: TomlTableRef): TagOverrides =
   ## Raises a ValueError for a bad value.
+  settingsTable.reportUnknown("tag settings", knownKeys)
   result.displayString = settingsTable.requireStr("displayString")
   result.numMasterWindows = settingsTable.requireInt("numMasterWindows", 1)
 

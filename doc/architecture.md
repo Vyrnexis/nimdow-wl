@@ -202,12 +202,12 @@ it.
 
 ## Config reload and input devices
 
-- **Reload** is the `reloadConfig` command (a key binding or `nimdow-wl --reloadConfig`). There is no file watcher.
-  The file is read strictly: if it is broken, or its `[controls]` is invalid or yields no key bindings, the running
-  config stays. Otherwise the monitors, input settings and tray (started, stopped or re-themed) are updated, and key
-  bindings are recreated in the next manage sequence. Master counts and widths changed at runtime are kept unless the
-  configured value changed. The warnings and errors of a start or reload go to `configProblems`, which the overlay
-  shows.
+- **Reload** is the `reloadConfig` command (a key binding or `nimdow-wl --reloadConfig`). On Linux it also runs when the
+  file is saved (`sys/configwatch.nim`, inotify), unless its text is what was loaded last. The file is read strictly: if
+  it is broken, or its `[controls]` is invalid or yields no key bindings, the running config stays. Otherwise the
+  monitors, input settings and tray (started, stopped or re-themed) are updated, and key bindings are recreated in the
+  next manage sequence. Master counts and widths changed at runtime are kept unless the configured value changed. The
+  warnings and errors of a start or reload go to `configProblems`, which the overlay shows.
 - **Input** (`wm/inputconfig.nim`): River exposes each device as three linked objects (`river_input_device_v1`,
   `river_xkb_keyboard_v1`, `river_libinput_device_v1`). Settings from `[input]` are applied when a device is complete,
   when the keymap is ready and on reload. Unset settings are never sent. None of this needs a manage sequence.

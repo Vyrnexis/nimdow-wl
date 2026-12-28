@@ -166,6 +166,8 @@ proc overlayContent(config: Config): seq[OverlaySection] =
       if command.isNone:
         continue
       (section, label) = info(command.get)
+      if entry.binding.argument.len > 0:
+        label.add " " & entry.binding.argument
     rows[section].add OverlayRow(label: label, keys: keysText(entry.modifiers, entry.keys))
   for section in Section:
     if rows[section].len > 0:

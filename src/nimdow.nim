@@ -15,6 +15,7 @@ import
   nimdowpkg/wm/commands,
   nimdowpkg/sys/spawn,
   nimdowpkg/sys/session,
+  nimdowpkg/sys/configwatch,
   nimdowpkg/sys/restart,
   nimdowpkg/sys/statusprogram,
   nimdowpkg/sys/logger
@@ -112,6 +113,9 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
     selector.registerHandle(ipcSocketFd, {Event.Read}, 0)
   if quitFd >= 0:
     selector.registerHandle(quitFd.int, {Event.Read}, 0)
+  var configWatch = watchConfig(configloader.configLoc)
+  if configWatch.fd >= 0:
+    selector.registerHandle(configWatch.fd, {Event.Read}, 0)
 
   # What each handle is registered for (the selector is only told about changes).
   var
@@ -182,6 +186,10 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
       if restart >= 0 and (timeout < 0 or restart < timeout):
         timeout = restart
 
+    let reloadDue = configWatch.timeoutMs()
+    if reloadDue >= 0 and (timeout < 0 or reloadDue < timeout):
+      timeout = reloadDue
+
     let menuTimeout = nimdow.timerTimeoutMs()
     if menuTimeout >= 0 and (timeout < 0 or menuTimeout < timeout):
       timeout = menuTimeout
@@ -193,6 +201,8 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
           displayReadable = true
       elif ipcSocketFd >= 0 and event.fd == ipcSocketFd:
         ipcReadable = true
+      elif event.fd == configWatch.fd:
+        configWatch.read()
       elif event.fd == statusFd:
         statusReadable = true
       elif quitFd >= 0 and event.fd == quitFd.int:
@@ -211,6 +221,10 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
 
     if ipcReadable:
       ipcSocket.serveClient(nimdow)
+
+    # After the IPC commands: one of them may have reloaded it already.
+    if configWatch.changed(configloader.loadedText):
+      nimdow.runIpcAction(wmcReloadConfig, "")
 
     # Always processed (not only when readable): sd-bus may have queued
     # messages or timeouts, and due refetches run here. Never blocks.

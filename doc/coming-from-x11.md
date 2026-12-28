@@ -33,5 +33,6 @@ once more. See [App rules](configuration.md#app-rules).
 `hotkeyOverlayAtStartup`, the tray and menu settings and the `[input.*]` tables. All are listed in
 [Configuration](configuration.md).
 
-An X11 config file works as a start: unknown settings are ignored. Copy it to `~/.config/nimdow-wl/config.toml`, replace
-the X11 programs in it, and run `nimdow-wl --reload-config` to see what is left to fix.
+An X11 config file works as a start: unknown settings are reported and ignored. Copy it to
+`~/.config/nimdow-wl/config.toml`, replace the X11 programs in it, and run `nimdow-wl --check-config` to see what is
+left to fix.

@@ -11,6 +11,8 @@ var
   ## Opening the log file failed: not retried on every message.
   openFailed: bool
   enabled*: bool = false
+  ## Nothing is printed (the messages are still collected).
+  silent*: bool
   ## While positive, warnings and errors are also kept in `problems`.
   collecting: int
   problems: seq[string]
@@ -22,7 +24,9 @@ proc writeLog(module, message: string, level: Level) =
     problems.add message
   # A closed terminal or a full disk must not take the window manager down.
   try:
-    if level >= lvlWarn:
+    if silent:
+      discard
+    elif level >= lvlWarn:
       stderr.writeLine output
     else:
       echo output

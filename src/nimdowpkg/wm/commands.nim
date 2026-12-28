@@ -52,6 +52,10 @@ type
     wmcLockSession = "locksession"
     wmcToggleHotkeyOverlay = "togglehotkeyoverlay"
 
+const
+  ## Their argument is a tag number. On a number key it may be left out.
+  tagCommands* = {wmcGoToTag, wmcMoveWindowToTag, wmcToggleTagView, wmcToggleWindowTag}
+
 proc parseCommand*(name: string): Option[WMCommand] =
   ## The control with this name. Case, dashes and underscores do not matter:
   ## "goToTag", "go-to-tag" and "gototag" are the same.
@@ -59,6 +63,11 @@ proc parseCommand*(name: string): Option[WMCommand] =
   for command in WMCommand:
     if $command == plain:
       return some(command)
+
+proc controlName*(command: WMCommand): string =
+  ## As written in the config: wmcGoToTag is "goToTag".
+  result = command.symbolName["wmc".len .. ^1]
+  result[0] = result[0].toLowerAscii
 
 proc dashedName*(command: WMCommand): string =
   ## As shown by `--help`: wmcGoToTag is "go-to-tag".

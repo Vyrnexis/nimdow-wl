@@ -83,6 +83,37 @@ scenario_focusFollowsMouse() {
   reload_with ""
 }
 
+# The [keys] table, and a reload when the file is saved.
+scenario_keysTable() {
+  begin keysTable
+  printf '%s\n' '[settings]' 'loggingEnabled = true' '[keys]' '"super+F1" = "goToTag 5"' '"super+2" = "none"' \
+    '"super+t" = { run = "alacritty --class e2e-term --title e2e-term -e sleep 3600" }' > "$E2E_CONFIG"
+  sleep 0.6
+  key super+F1
+  expect "saving is enough, and a control takes an argument" 'M.selectedTags == [5]'
+  key super+2
+  key super+3
+  expect "a default works" 'M.selectedTags == [3]'
+  key super+2
+  sleep 0.3
+  expect "one that is turned off does not" 'M.selectedTags == [3]'
+  spawn_key super+t e2e-term 1
+  # As editors do: a new file takes the place of the old one.
+  sed 's/goToTag 5/goToTag 6/; s/F1/F2/' "$E2E_CONFIG" > "$E2E_CONFIG.new"
+  mv "$E2E_CONFIG.new" "$E2E_CONFIG"
+  sleep 0.6
+  key super+F2
+  expect "a replaced file is noticed" 'M.selectedTags == [6]'
+  echo '[keys' > "$E2E_CONFIG"
+  expect "a broken file is reported" '.overlayVisible and (.configProblems | length) == 1'
+  key Escape
+  key super+3
+  expect "and not applied" 'M.selectedTags == [3]'
+  reload_with ""
+  "$NIMDOW" --go-to-tag 1
+  check "--check-config accepts a good file" "$NIMDOW" --check-config "$E2E_CONFIG"
+}
+
 # The status text without escape sequences and segment separators.
 status_text() { q '.status' | sed 's/\x1b\[[0-9;]*m//g; s/\x1f//g'; }
 status_is() { [ "$(status_text)" = "$1" ]; }

@@ -138,11 +138,11 @@ if [ "$MODE" = outer ]; then
     else
       echo "PASS riverLog-$phase: no protocol errors" >> "$RESULTS"
     fi
-    # (Tag 99 is asked for by the commands scenario.)
+    # (Tag 99 is asked for by the commands scenario; keysTable saves a broken file.)
     # (nimdow's log also holds the output of spawned alacritty clients, which
     # complain when river goes away.)
     bad_nimdow=$(grep -E 'ERROR|Error:|SIGSEGV|unhandled exception|Traceback|Segmentation' \
-      "$OUT/nimdow-wl-$phase.log" 2>/dev/null | grep -viE 'Broken pipe|ExitFailure|Invalid tag number: 99' || true)
+      "$OUT/nimdow-wl-$phase.log" 2>/dev/null | grep -viE 'Broken pipe|ExitFailure|Invalid tag number: 99|Config not reloaded' || true)
     if [ -n "$bad_nimdow" ]; then
       echo "FAIL nimdowLog-$phase: $(echo "$bad_nimdow" | head -3 | tr '\n' '|')" >> "$RESULTS"
     else
@@ -150,13 +150,13 @@ if [ "$MODE" = outer ]; then
     fi
   }
 
-  run_phase multi 2 multiMonitor outputReturn
+  run_phase multi 2 multiMonitor outputReturn scrollingClip
   run_phase trayhost 1 trayHostOnly
   run_phase single 1 spawn viewTags moveToTag focus masterCount masterWidth floating floatingKeys \
     fullscreen close tagOps order reload input typing dragMove dragResize barClick barScroll \
     clickFocus appRules scratchpad statusBar trayIcons trayClick trayUpdate trayVanish \
     menuOpen menuActivate menuToggle menuDisabled menuSubmenu menuKeyboard menuDismiss menuReopen \
-    trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay commands keyRepeat configProblems focusFollowsMouse crashRestart exitSession
+    trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay commands keyRepeat configProblems focusFollowsMouse scrolling scrollingMouse keysTable statusCommand crashRestart exitSession
   rm -rf "$RT"
 
   echo
@@ -190,7 +190,7 @@ export E2E_LOCKCLIENT="$ROOT/bin/lockclient" E2E_LOCKOUT="$OUT/lock.out"
 E2E_DIR="$ROOT/tests/e2e"
 # shellcheck source=tests/e2e/lib.sh
 . "$E2E_DIR/lib.sh"
-for f in core tray menu lock overlay robust; do
+for f in core tray menu lock overlay robust scrolling; do
   # shellcheck source=/dev/null
   . "$E2E_DIR/scenarios/$f.sh"
 done
@@ -230,6 +230,7 @@ shot start
 if [ "$PHASE" = multi ]; then
   run scenario_multiMonitor
   run scenario_outputReturn
+  run scenario_scrollingClip
 elif [ "$PHASE" = trayhost ]; then
   run scenario_trayHostOnly
 else
@@ -238,7 +239,7 @@ else
            appRules scratchpad statusBar trayIcons trayClick trayUpdate trayVanish \
            menuOpen menuActivate menuToggle menuDisabled menuSubmenu menuKeyboard menuDismiss \
            menuReopen trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay \
-           commands keyRepeat configProblems focusFollowsMouse crashRestart; do
+           commands keyRepeat configProblems focusFollowsMouse scrolling scrollingMouse keysTable statusCommand crashRestart; do
     run "scenario_$s"
   done
   reset

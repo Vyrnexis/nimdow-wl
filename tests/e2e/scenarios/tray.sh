@@ -24,7 +24,8 @@ tray_up() {
   tray_item name fake-name; NAME_PID=$LAST_PID
   expect "first tray icon" '(M.tray | length) == 1'
   tray_item pixmap fake-pixmap; PIX_PID=$LAST_PID
-  expect "both tray icons" '(M.tray | length) == 2'
+  # The first one moves over with the next redraw.
+  expect "both tray icons" '(M.tray | length) == 2 and M.tray[1].x > M.tray[0].x'
 }
 tray_x() { q "[M.tray[] | select(.id == \"$1\")][0] | .x + (.width / 2 | floor)"; }
 wait_log() {  # wait_log <pattern> <description>
@@ -78,6 +79,8 @@ scenario_trayClick() {
 
 scenario_trayTooltip() {
   begin trayTooltip
+  # The scenario before may have left the pointer where the icon will be.
+  "$INPUT" move $((WIDTH / 3)) $((BAR / 2))
   tray_up
   local nx y=$((BAR / 2))
   nx="$(tray_x fake-name)"

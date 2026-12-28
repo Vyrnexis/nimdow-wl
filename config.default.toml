@@ -1,136 +1,171 @@
-# App rules: the first [[appRule]] whose class, instance and title all match applies when
-# a window is first placed. class and instance are both matched against the window's
-# app_id. Matching is exact and case-sensitive; a leading and/or trailing * matches a
-# suffix, prefix or substring ("*term", "foot*", "*foo*"). An empty or missing field
-# matches everything.
-# Keys: class, instance, title (match), monitor (1 = first, or an output name such as
-#       "DP-1"), tags (list of 1-9),
-#       state ("normal", "floating", "fullscreen"),
-#       x, y, width, height (pixels; only with state = "floating". x and y are relative
-#       to the output's top-left corner and clamped into the usable area; without
-#       x and y the window is centered; a missing width or height keeps its own size).
-# Example:
-# [[appRule]]
-# class = "foot"
-# title = "foot*"
-# monitor = 1
-# tags = [ 1, 4, 7 ]
-# state = "floating"
-# width = 800
-# height = 500
+# nimdow-wl config. Only what differs from the defaults has to be in here: the lines
+# starting with "#" show the defaults. Saved changes apply at once (Linux; elsewhere
+# press super+shift+r). `nimdow-wl --check-config` prints mistakes.
+# All settings are described in doc/configuration.md.
 
-# Start external programs. The optional description is what the key bindings
-# overlay (super+/) shows; without it the command is shown.
-[[startProcess]]
-command = "$BROWSER"
-# description = "Browser"
-keys = [ "i" ]
-modifiers = [ "super" ]
+# Key bindings: "modifiers+key" = what it does, which is one of
+#   "goToTag 1"                a control, with its argument if it takes one
+#   { run = "firefox" }        a program (a command for sh)
+#   "none"                     nothing: turns a default binding off
+# Modifiers: super, shift, ctrl, alt. Keys have the names that `wev` shows; "1..9" is all
+# of these number keys. A program can also have
+#   description = "Browser"    shown in the list of key bindings (super+/)
+#   repeat = true              runs again and again while the key is held
+#   whileLocked = true         also works while the session is locked
+# and { control = "focusNext", repeat = true } sets repeat for a control.
+[keys]
+"super+Return" = { run = "alacritty", description = "Terminal" }
+"super+i" = { run = "$BROWSER", description = "Browser" }
+# Any Wayland launcher works (fuzzel, wofi, tofi, ...).
+"super+p" = { run = "fuzzel", description = "Application launcher" }
+# "XF86AudioMute" = { run = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", whileLocked = true }
 
-# Application launcher, any Wayland launcher works (fuzzel, wofi, tofi, ...).
-[[startProcess]]
-command = "fuzzel"
-keys = [ "p" ]
-modifiers = [ "super" ]
+# The default bindings:
+#"super+j" = "focusNext"
+#"super+k" = "focusPrevious"
+#"super+shift+j" = "moveWindowNext"
+#"super+shift+k" = "moveWindowPrevious"
+#"super+ctrl+Left" = "focusLeft"
+#"super+ctrl+Right" = "focusRight"
+#"super+ctrl+Up" = "focusUp"
+#"super+ctrl+Down" = "focusDown"
+#"super+ctrl+shift+Left" = "moveWindowLeft"
+#"super+ctrl+shift+Right" = "moveWindowRight"
+#"super+ctrl+shift+Up" = "moveWindowUp"
+#"super+ctrl+shift+Down" = "moveWindowDown"
+#"super+f" = "toggleFullscreen"
+#"super+shift+q" = "destroySelectedWindow"
 
-# Terminal
-[[startProcess]]
-command = "alacritty"
-keys = [ "Return" ]
-modifiers = [ "super" ]
+#"super+space" = "toggleFloating"
+#"super+c" = "centerFloating"
+#"super+ctrl+h" = "moveFloatingLeft"
+#"super+ctrl+j" = "moveFloatingDown"
+#"super+ctrl+k" = "moveFloatingUp"
+#"super+ctrl+l" = "moveFloatingRight"
+#"super+ctrl+shift+h" = "resizeFloatingNarrower"
+#"super+ctrl+shift+j" = "resizeFloatingTaller"
+#"super+ctrl+shift+k" = "resizeFloatingShorter"
+#"super+ctrl+shift+l" = "resizeFloatingWider"
 
-# Example: run a command when a bar region is clicked (see "Bar click regions" in
-# `man nimdow-wl`). Region 0 is the window title, 1 and up are the segments of the
-# --status text, which are separated by the byte 0x1F. Placeholders: %1 character
-# index, %2 %3 region x y, %4 %5 click x y, %6 region width, %7 button
-# (1 left, 2 middle, 3 right, 4 scroll up, 5 scroll down), %0 all of them.
-# A startProcess with clickRegion ignores keys.
-# [[startProcess]]
-# command = "notify-send \"region clicked with button %7\""
-# clickRegion = 0
+#"super+1..9" = "goToTag"
+#"super+shift+1..9" = "moveWindowToTag"
+#"super+ctrl+1..9" = "toggleTagView"
+#"super+ctrl+shift+1..9" = "toggleWindowTag"
+#"super+Left" = "goToLeftTag"
+#"super+Right" = "goToRightTag"
+#"super+w" = "goToPreviousTag"
+#"super+shift+Left" = "moveWindowToLeftTag"
+#"super+shift+Right" = "moveWindowToRightTag"
+#"super+shift+w" = "moveWindowToPreviousTag"
 
-# Example: a key that keeps working while the session is locked (see lockSession).
-# [[startProcess]]
-# command = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
-# keys = [ "XF86AudioMute" ]
-# modifiers = []
-# whileLocked = true
-# With repeat = true the command runs again and again while the key is held (for volume
-# or brightness steps). [controls] take repeat too: it is on by default for the master
-# width and for moving and resizing floating windows.
+#"super+z" = "increaseMasterCount"
+#"super+x" = "decreaseMasterCount"
+#"super+l" = "increaseMasterWidth"
+#"super+h" = "decreaseMasterWidth"
+#"super+r" = "rotateClients"
+#"super+b" = "toggleStatusBar"
 
-# The status text on the bar is set with `nimdow-wl --status "text"`, e.g. from a script:
-#   while true; do nimdow-wl --status "$(date +%H:%M)"; sleep 30; done
+#"super+t" = "toggleLayout"
+#"super+bracketleft" = "stackWindowLeft"
+#"super+bracketright" = "stackWindowRight"
+#"super+v" = "cycleColumnWidth"
+#"super+m" = "toggleColumnFullWidth"
+#"super+shift+c" = "centerColumn"
+
+#"super+comma" = "focusPreviousMonitor"
+#"super+period" = "focusNextMonitor"
+#"super+shift+comma" = "moveWindowToPreviousMonitor"
+#"super+shift+period" = "moveWindowToNextMonitor"
+
+#"super+shift+s" = "moveWindowToScratchpad"
+#"super+s" = "popScratchpad"
+
+#"super+slash" = "toggleHotkeyOverlay"
+#"super+Escape" = "lockSession"
+#"super+shift+r" = "reloadConfig"
+#"ctrl+alt+Delete" = "exitSession"
+
+# What the bar shows on the right: each line the command prints replaces the text. It is
+# started again when it ends. Programs for i3bar and swaybar work too, with their click
+# actions, e.g. command = "i3status-rs". See doc/status-bar.md.
+[status]
+command = "while date '+%a %d %b  %H:%M '; do sleep 5; done"
+
+# Programs to start with the session.
 [autostart]
 exec = [
-  #"firefox",
-  #"alacritty",
-  #"while true; do nimdow-wl --status \"$(date +%H:%M)\"; sleep 30; done",
+  #"mako",
 ]
 
 [settings]
   # Window settings
-  borderWidth = 1
-  borderColorUnfocused = "#282a36"
-  borderColorFocused = "#50fa7b"
+  #borderWidth = 1
+  #borderColorUnfocused = "#282a36"
+  #borderColorFocused = "#50fa7b"
   # Bar settings
-  barHeight = 20
+  #barHeight = 20
   # System tray (StatusNotifierItem, see doc/status-bar.md). Icon size is barHeight - 2 * trayIconPadding.
-  trayEnabled = true
-  trayMonitor = 1 # 1 = the first monitor's bar, 2 = the second, ...; 0 = follow the selected monitor
-  trayIconPadding = 2
-  trayIconSpacing = 4
-  #trayIconTheme = "Adwaita" # default: gtk-icon-theme-name from ~/.config/gtk-{3,4}.0/settings.ini, else Adwaita
-  windowTitlePosition = "center"
-  barBackgroundColor = "#282a36"
-  barForegroundColor = "#f8f8f2"
-  barSelectionColor = "#50fa7b"
+  #trayEnabled = true
+  #trayMonitor = 1 # 1 = the first monitor's bar, 2 = the second, ...; 0 = follow the selected monitor
+  #trayIconPadding = 2
+  #trayIconSpacing = 4
+  # trayIconTheme = "Adwaita" # default: gtk-icon-theme-name from ~/.config/gtk-{3,4}.0/settings.ini, else Adwaita
+  #windowTitlePosition = "center"
+  #barBackgroundColor = "#282a36"
+  #barForegroundColor = "#f8f8f2"
+  #barSelectionColor = "#50fa7b"
   #menuBorderColor = "#50fa7b" # tray context menus; default: barSelectionColor
   #menuWidthMin = 150
-  barHasWindowsColor = "#f5e0dc"
-  barShowIndicator = false
+  #barHasWindowsColor = "#f5e0dc"
+  #barShowIndicator = false
   #barTagPadding = 8 # space on each side of a tag label
-  barTransparency = 255 # 0 to 255
+  #barTransparency = 255 # 0 to 255
   #barPosition = "top" # or "bottom"
-  # A button at the bar's left that runs a command (e.g. a launcher), showing a PNG icon or a label:
-  #barMenuCommand = "fuzzel"
-  #barMenuIcon = "/usr/share/icons/hicolor/48x48/apps/menu.png"
+  # A button at the bar's left that runs a command, showing a PNG icon or else a label:
+  # barMenuCommand = "fuzzel"
+  # barMenuIcon = "/usr/share/icons/hicolor/48x48/apps/menu.png"
   #barMenuLabel = "Menu"
   # The windows of the shown tags as buttons instead of the focused window's title; a click focuses one:
   #barWindowList = false
   #barWindowButtonWidth = 180
-  # Rounded backgrounds: behind the menu and window buttons, and behind the selected tags and the
-  # focused window's button. Unset: none.
-  #barButtonColor = "#3a3c4e"
-  #barActiveColor = "#44475a"
-  barFonts = [
-    "monospace:size=10:antialias=true",
-    "NotoColorEmoji:size=10:antialias=true"
-  ]
+  # Rounded backgrounds (default: none) behind the menu and window buttons, and behind the selected
+  # tags and the focused window's button:
+  # barButtonColor = "#3a3c4e"
+  # barActiveColor = "#44475a"
+  #barFonts = [
+  #  "monospace:size=10:antialias=true",
+  #  "NotoColorEmoji:size=10:antialias=true"
+  #]
   # Layout settings
-  gapSize = 12
-  outerGap = 0
-  resizeStep = 10
+  #gapSize = 12
+  #outerGap = 0
+  #resizeStep = 10
+  # Scrolling layout (see the monitor settings below): the widths in percent that super+v goes
+  # through, whether the focused column is always in the middle, and how long a movement takes
+  # in milliseconds (0: no animation).
+  #columnWidthPresets = [ 33, 50, 67 ]
+  #centerFocusedColumn = false
+  #animationDuration = 150
   # Floating windows: size (% of the usable area) of a tiled window made floating,
   # and pixels per keyboard move/resize step
-  floatingWidth = 50
-  floatingHeight = 50
-  floatingStep = 40
+  #floatingWidth = 50
+  #floatingHeight = 50
+  #floatingStep = 40
   # Scratchpad settings
-  scratchpadWidth = 500
-  scratchpadHeight = 300
+  #scratchpadWidth = 500
+  #scratchpadHeight = 300
   # General settings
-  lockCommand = "swaylock -f -c 282828"
+  #lockCommand = "swaylock -f -c 282828"
   # Show the key bindings overlay (super+/) when nimdow-wl starts.
-  hotkeyOverlayAtStartup = false
-  loggingEnabled = false
-  reverseTagScrolling = false
+  #hotkeyOverlayAtStartup = false
+  #loggingEnabled = false
+  #reverseTagScrolling = false
   # Focus a window when the pointer moves onto it.
-  focusFollowsMouse = false
+  #focusFollowsMouse = false
   # The modifier held for moving and resizing windows with the mouse.
   # Valid names (also used in "modifiers" lists): "control", "shift", "alt", "super",
   # "mod1", "mod3", "mod4", "mod5". alt is mod1 and super is mod4.
-  modKey = "super"
+  #modKey = "super"
 
 # Input devices. Every key is optional: a key that is not set leaves the compositor's
 # or libinput's default alone, so without this section nothing changes.
@@ -169,179 +204,34 @@ exec = [
   #accelProfile = "flat"       # adaptive | flat
   #leftHanded = false          # swap the left and right buttons
 
-# Window manager controls
-[controls]
-  [controls.reloadConfig]
-  keys = [ "r" ]
-  modifiers = [ "super", "shift" ]
+# App rules: the first [[appRule]] whose class, instance and title all match applies when
+# a window is first placed. class and instance are both matched against the window's
+# app_id. Matching is exact and case-sensitive; a leading and/or trailing * matches a
+# suffix, prefix or substring ("*term", "foot*", "*foo*"). An empty or missing field
+# matches everything.
+# Keys: class, instance, title (match), monitor (1 = first, or an output name such as
+#       "DP-1"), tags (list of 1-9),
+#       state ("normal", "floating", "fullscreen"),
+#       x, y, width, height (pixels; only with state = "floating". x and y are relative
+#       to the output's top-left corner and clamped into the usable area; without
+#       x and y the window is centered; a missing width or height keeps its own size).
+# Example:
+# [[appRule]]
+# class = "foot"
+# title = "foot*"
+# monitor = 1
+# tags = [ 1, 4, 7 ]
+# state = "floating"
+# width = 800
+# height = 500
 
-  [controls.focusPrevious]
-  keys = [ "k" ]
-  modifiers = [ "super" ]
-
-  [controls.focusNext]
-  keys = [ "j" ]
-  modifiers = [ "super" ]
-
-  [controls.moveWindowPrevious]
-  keys = [ "k" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.moveWindowNext]
-  keys = [ "j" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.toggleFullscreen]
-  keys = [ "f" ]
-  modifiers = [ "super" ]
-
-  [controls.destroySelectedWindow]
-  keys = [ "q" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.goToPreviousTag]
-  keys = [ "w" ]
-  modifiers = [ "super" ]
-
-  [controls.moveWindowToPreviousTag]
-  keys = [ "w" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.focusPreviousMonitor]
-  keys = [ "comma" ]
-  modifiers = [ "super" ]
-
-  [controls.focusNextMonitor]
-  keys = [ "period" ]
-  modifiers = [ "super" ]
-
-  [controls.moveWindowToPreviousMonitor]
-  keys = [ "comma" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.moveWindowToNextMonitor]
-  keys = [ "period" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.increaseMasterCount]
-  keys = [ "z" ]
-  modifiers = [ "super" ]
-
-  [controls.decreaseMasterCount]
-  keys = [ "x" ]
-  modifiers = [ "super" ]
-
-  [controls.toggleFloating]
-  keys = [ "space" ]
-  modifiers = [ "super" ]
-
-  [controls.moveFloatingLeft]
-  keys = [ "h" ]
-  modifiers = [ "super", "control" ]
-
-  [controls.moveFloatingDown]
-  keys = [ "j" ]
-  modifiers = [ "super", "control" ]
-
-  [controls.moveFloatingUp]
-  keys = [ "k" ]
-  modifiers = [ "super", "control" ]
-
-  [controls.moveFloatingRight]
-  keys = [ "l" ]
-  modifiers = [ "super", "control" ]
-
-  [controls.resizeFloatingNarrower]
-  keys = [ "h" ]
-  modifiers = [ "super", "control", "shift" ]
-
-  [controls.resizeFloatingTaller]
-  keys = [ "j" ]
-  modifiers = [ "super", "control", "shift" ]
-
-  [controls.resizeFloatingShorter]
-  keys = [ "k" ]
-  modifiers = [ "super", "control", "shift" ]
-
-  [controls.resizeFloatingWider]
-  keys = [ "l" ]
-  modifiers = [ "super", "control", "shift" ]
-
-  [controls.centerFloating]
-  keys = [ "c" ]
-  modifiers = [ "super" ]
-
-  [controls.goToTag]
-  keys = [ "1", "2", "3", "4", "5", "6", "7", "8", "9" ]
-  modifiers = [ "super" ]
-
-  [controls.goToLeftTag]
-  keys = [ "Left" ]
-  modifiers = [ "super" ]
-
-  [controls.goToRightTag]
-  keys = [ "Right" ]
-  modifiers = [ "super" ]
-
-  [controls.moveWindowToTag]
-  keys = [ "1", "2", "3", "4", "5", "6", "7", "8", "9" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.moveWindowToLeftTag]
-  keys = [ "Left" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.moveWindowToRightTag]
-  keys = [ "Right" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.toggleTagView]
-  keys = [ "1", "2", "3", "4", "5", "6", "7", "8", "9" ]
-  modifiers = [ "super", "control" ]
-
-  [controls.toggleWindowTag]
-  keys = [ "1", "2", "3", "4", "5", "6", "7", "8", "9" ]
-  modifiers = [ "super", "shift", "control" ]
-
-  [controls.increaseMasterWidth]
-  keys = [ "l" ]
-  modifiers = [ "super" ]
-
-  [controls.decreaseMasterWidth]
-  keys = [ "h" ]
-  modifiers = [ "super" ]
-
-  [controls.moveWindowToScratchpad]
-  keys = [ "s" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.popScratchpad]
-  keys = [ "s" ]
-  modifiers = [ "super" ]
-
-  [controls.rotateClients]
-  keys = [ "r" ]
-  modifiers = [ "super" ]
-
-  [controls.toggleHotkeyOverlay]
-  # Lists all key bindings; Escape, a click or this key closes the list.
-  keys = [ "slash" ]
-  modifiers = [ "super" ]
-
-  [controls.lockSession]
-  # Runs lockCommand. While the session is locked all bindings are off, except
-  # startProcess entries with whileLocked = true.
-  keys = [ "Escape" ]
-  modifiers = [ "super" ]
-
-  [controls.exitSession]
-  # Exits River (and nimdow-wl). Killing nimdow-wl alone leaves River running.
-  keys = [ "Delete" ]
-  modifiers = [ "control", "alt" ]
-
-  [controls.toggleStatusBar]
-  keys = [ "b" ]
-  modifiers = [ "super" ]
+# Example: run a command when a part of the bar is clicked (see "Bar click regions" in
+# `man nimdow-wl`). Region 0 is the window title, 1 and up are the segments of the status
+# text. Placeholders: %1 character index, %2 %3 region x y, %4 %5 click x y, %6 region
+# width, %7 button (1 left, 2 middle, 3 right, 4 scroll up, 5 scroll down), %0 all of them.
+# [[startProcess]]
+# command = "notify-send \"region clicked with button %7\""
+# clickRegion = 0
 
 # Example monitor settings:
 # [monitors]
@@ -351,6 +241,9 @@ exec = [
   # Set the number of master windows for ALL monitors.
   # all.numMasterWindows = 2
   # all.defaultMasterWidthPercentage = 60
+  # Tag 3 scrolls instead: windows in columns on an endless strip, new ones 60% wide.
+  # 3.layout = "scrolling"
+  # 3.columnWidthPercentage = 60
 
   # [monitors.1.tags]
   # 2.displayString = "two"

@@ -5,16 +5,17 @@
 The keys below are those of `config.default.toml`. The desktop package differs in a few: Super+Q closes a window, Super+D
 starts the launcher and Super+Enter kitty.
 
-Controls are bound to keys in the `[controls]` table of `config.default.toml`. The default modifier is Super. Press
-Super+/ to show the bindings of the loaded config. Every control can also be run from the command line, see
-[Command line](command-line.md).
+These bindings are built in. Change them in the [`[keys]` table](configuration.md#key-bindings-and-programs) of the
+config. Press Super+/ to show the bindings of the loaded config. Every control can also be run from the command line,
+see [Command line](command-line.md).
 
-A control can have `repeat = true` (or `false`) next to `keys` and `modifiers`: it then runs again and again while the
-key is held, at the keyboard's repeat rate. It is on by default for `increaseMasterWidth`, `decreaseMasterWidth` and
-the controls that move and resize floating windows.
+A control can have `repeat = true` (or `false`), as in `{ control = "focusNext", repeat = true }`: it then runs again
+and again while the key is held, at the keyboard's repeat rate. It is on by default for `increaseMasterWidth`,
+`decreaseMasterWidth`, `focusLeft`, `focusRight` and the controls that move and resize floating windows.
 
-Controls marked with a number take a tag from 1 to 9. On the keyboard the number is the key; on the command line it
-is the argument, e.g. `nimdow-wl gototag 3`.
+Controls marked with a number take a tag from 1 to 9. In the config the number may be left out for a
+number key: `"super+1..9" = "goToTag"`, but `"super+F1" = "goToTag 1"`. On the command line it is the argument, e.g.
+`nimdow-wl gototag 3`.
 
 ## Windows
 
@@ -24,6 +25,8 @@ is the argument, e.g. `nimdow-wl gototag 3`.
 | Super+K | `focusPrevious` | Focuses the previous window. |
 | Super+Shift+J | `moveWindowNext` | Moves the window down the stack. |
 | Super+Shift+K | `moveWindowPrevious` | Moves the window up the stack. |
+| Super+Ctrl+Left, Right, Up, Down | `focusLeft`, `focusRight`, `focusUp`, `focusDown` | Focuses the window in that direction. |
+| Super+Ctrl+Shift+Left, Right, Up, Down | `moveWindowLeft`, `moveWindowRight`, `moveWindowUp`, `moveWindowDown` | Swaps the window with the one in that direction. Moves a floating window. |
 | Super+F | `toggleFullscreen` | Toggles fullscreen for the selected window. |
 | Super+Shift+Q | `destroySelectedWindow` | Closes the selected window. |
 
@@ -65,9 +68,14 @@ Moving and resizing step by `floatingStep` pixels.
 | --- | --- | --- |
 | Super+Z | `increaseMasterCount` | Adds a window to the master area. |
 | Super+X | `decreaseMasterCount` | Removes a window from the master area. |
-| Super+L | `increaseMasterWidth` | Widens the master area. |
-| Super+H | `decreaseMasterWidth` | Narrows the master area. |
+| Super+L | `increaseMasterWidth` | Widens the master area (or the column). |
+| Super+H | `decreaseMasterWidth` | Narrows the master area (or the column). |
 | Super+R | `rotateClients` | Rotates the windows clockwise, making the last window master. |
+| Super+T | `toggleLayout` | Switches the viewed tag between the master and stack layout and the [scrolling layout](scrolling.md). |
+| Super+[, Super+] | `stackWindowLeft`, `stackWindowRight` | Scrolling layout: joins or leaves a column. |
+| Super+V | `cycleColumnWidth` | Scrolling layout: the next column width. |
+| Super+M | `toggleColumnFullWidth` | Scrolling layout: full width and back. |
+| Super+Shift+C | `centerColumn` | Scrolling layout: centers the column. |
 | Super+B | `toggleStatusBar` | Hides or shows the status bar on the selected monitor. |
 
 ## Monitors
@@ -88,7 +96,8 @@ Moving and resizing step by `floatingStep` pixels.
 
 ## Launch
 
-Programs are started by `[[startProcess]]` entries, not by controls. The defaults are:
+Programs are bound with `{ run = "..." }`. These are not built in, but in the config file that is created at the first
+start:
 
 | Default keys | Command | What it does |
 | --- | --- | --- |
@@ -99,7 +108,7 @@ Programs are started by `[[startProcess]]` entries, not by controls. The default
 ## Media & hardware
 
 There are no default bindings. Bind keys such as `XF86AudioRaiseVolume` or `XF86MonBrightnessUp` to a
-`[[startProcess]]` command, with `whileLocked = true` if they should work on the lock screen and `repeat = true` to repeat
+program, with `whileLocked = true` if they should work on the lock screen and `repeat = true` to repeat
 while held. See
 [Configuration](configuration.md).
 

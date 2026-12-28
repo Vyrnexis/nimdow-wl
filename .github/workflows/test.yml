@@ -25,7 +25,7 @@ jobs:
         run: |
           nimble install -y nimtest
           export PATH="$HOME/.nimble/bin:$PATH"
-          nimtest
+          nimble test
 
   freebsd:
     runs-on: ubuntu-latest
@@ -50,5 +50,9 @@ jobs:
             $nim -d:noTray -o:bin/nimdow-wl-notray src/nimdow.nim
             ./bin/nimdow-wl --version
             for test in $(find tests/nimdowpkg -name '*_test.nim'); do
-              $nim -r -o:bin/unittest "$test"
+              $nim -o:bin/unittest "$test"
+              ./bin/unittest > bin/unittest.log 2>&1 || { cat bin/unittest.log; exit 1; }
+              cat bin/unittest.log
+              # Not all failed tests change the exit status.
+              if grep -q '\[Failed\]: ' bin/unittest.log; then exit 1; fi
             done

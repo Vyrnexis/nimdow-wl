@@ -1,15 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (2026-12-28)
 
 ### Added
 
+- A scrolling layout in the style of niri, per tag: `layout = "scrolling"` or Super+T. Columns keep their width and the
+  view glides to the focused one.
+- `focusLeft`, `focusRight`, `focusUp`, `focusDown` and `moveWindowLeft` etc., in both layouts.
 - nimdow-wl restarts itself after a crash and picks up the open windows. `NIMDOW_NO_RESTART=1` turns this off.
 - Problems in the config are shown in a panel after a start or reload, and printed by `nimdow-wl --reload-config`.
 - Monitors can be named in `[monitors.DP-1.tags]` and in app rules (`monitor = "DP-1"`).
 - An output that returns gets its windows, viewed tags and layout back.
 - `repeat = true` runs a control or program again and again while its key is held. It is on by default for the master
   width and for moving and resizing floating windows.
+- `[keys]`: key bindings in one line each (`"super+q" = "destroySelectedWindow"`), on top of built-in defaults. A key can
+  pass an argument (`"super+F1" = "goToTag 1"`). Configs with `[controls]` tables work as before.
+- A saved config is applied at once (Linux).
+- `nimdow-wl --check-config` prints what is wrong with a config.
+- Unknown names in every section of the config are reported, with a suggestion.
+- `[status] command` runs a program that prints the status text, and starts it again when it ends. It can print plain
+  lines or use the i3bar protocol, so i3status, i3status-rust, i3blocks and others work, with their click actions. New
+  configs show a clock this way.
 - `focusFollowsMouse` in `[settings]`.
 - `nimdow-wl --help`. Commands report errors and their exit status, and `--dumpState` without a file prints the state.
 - Tray menus taller than the screen scroll. Long labels and tooltips are cut off with an ellipsis.
@@ -21,7 +32,8 @@
 - Programs from `[autostart]` are ended when the session ends.
 - The command line client talks to the instance of its own `WAYLAND_DISPLAY`.
 - Warnings and errors go to standard error.
-- Unknown keys in the `[input.*]` tables and a `*` in the middle of an app rule pattern are reported.
+- `config.default.toml` and the desktop config list every option, with the defaults commented out.
+- A `*` in the middle of an app rule pattern is reported.
 
 ### Fixed
 

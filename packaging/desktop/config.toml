@@ -1,88 +1,125 @@
 # nimdow-wl desktop defaults (installed to /etc/xdg/nimdow-wl/config.toml and copied to
-# ~/.config/nimdow-wl/config.toml on first login; edit that copy, then press super+shift+r to reload).
+# ~/.config/nimdow-wl/config.toml on first login; edit that copy: saved changes apply at once).
+# Every option is in here: the lines starting with "#" show the defaults of those that are not set.
+# `nimdow-wl --check-config` prints mistakes. More about each option: doc/configuration.md.
 
-# App rules: all keys are described in /usr/share/nimdow-wl/config.default.toml.
+# App rules: the first [[appRule]] whose class, instance and title all match applies when
+# a window is first placed. class and instance are both matched against the window's
+# app_id. Matching is exact and case-sensitive; a leading and/or trailing * matches a
+# suffix, prefix or substring ("*term", "foot*", "*foo*"). An empty or missing field
+# matches everything.
+# Keys: class, instance, title (match), monitor (1 = first, or an output name such as
+#       "DP-1"), tags (list of 1-9),
+#       state ("normal", "floating", "fullscreen"),
+#       x, y, width, height (pixels; only with state = "floating". x and y are relative
+#       to the output's top-left corner and clamped into the usable area; without
+#       x and y the window is centered; a missing width or height keeps its own size).
+# Example:
+# [[appRule]]
+# class = "foot"
+# title = "foot*"
+# monitor = 1
+# tags = [ 1, 4, 7 ]
+# state = "floating"
+# width = 800
+# height = 500
+
 [[appRule]]
 class = "nimlaunch"
 title = "nimlaunch"
 state = "floating"
 
-# Start external programs
-[[startProcess]]
-command = "firefox"
-description = "Browser"
-keys = [ "i" ]
-modifiers = [ "super" ]
+# Key bindings: "modifiers+key" = what it does, which is one of
+#   "goToTag 1"                a control, with its argument if it takes one
+#   { run = "firefox" }        a program (a command for sh)
+#   "none"                     nothing: turns a default binding off
+# Modifiers: super, shift, ctrl, alt. Keys have the names that `wev` shows; "1..9" is all
+# of these number keys. A program can also have
+#   description = "Browser"    shown in the list of key bindings (super+/)
+#   repeat = true              runs again and again while the key is held
+#   whileLocked = true         also works while the session is locked
+# and { control = "focusNext", repeat = true } sets repeat for a control.
+[keys]
+"super+q" = "destroySelectedWindow"
+"super+shift+q" = "none"
+"super+i" = { run = "firefox", description = "Browser" }
+"super+d" = { run = "nimlaunch", description = "Application launcher" }
+"super+Return" = { run = "kitty", description = "Terminal" }
 
-# Application launcher, any Wayland launcher works (fuzzel, wofi, tofi, ...).
-[[startProcess]]
-command = "nimlaunch"
-description = "Application launcher"
-keys = [ "d" ]
-modifiers = [ "super" ]
-
-# Terminal
-[[startProcess]]
-command = "kitty"
-description = "Terminal"
-keys = [ "Return" ]
-modifiers = [ "super" ]
-
-# --- Media, brightness and screenshot keys (no modifiers) ---
-# whileLocked = true keeps a key working on the lock screen, repeat = true runs the
-# command again and again while the key is held.
-[[startProcess]]
-command = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
-description = "Volume up"
-keys = [ "XF86AudioRaiseVolume" ]
-modifiers = []
-whileLocked = true
-repeat = true
-
-[[startProcess]]
-command = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%-"
-description = "Volume down"
-keys = [ "XF86AudioLowerVolume" ]
-modifiers = []
-whileLocked = true
-repeat = true
-
-[[startProcess]]
-command = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
-description = "Mute"
-keys = [ "XF86AudioMute" ]
-modifiers = []
-whileLocked = true
-
-[[startProcess]]
-command = "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
-description = "Mute microphone"
-keys = [ "XF86AudioMicMute" ]
-modifiers = []
-whileLocked = true
-
-[[startProcess]]
-command = "brightnessctl set 5%+"
-description = "Brightness up"
-keys = [ "XF86MonBrightnessUp" ]
-modifiers = []
-whileLocked = true
-repeat = true
-
-[[startProcess]]
-command = "brightnessctl set 5%-"
-description = "Brightness down"
-keys = [ "XF86MonBrightnessDown" ]
-modifiers = []
-whileLocked = true
-repeat = true
+# Media, brightness and screenshot keys. whileLocked = true keeps a key working on the lock screen.
+"XF86AudioRaiseVolume" = { run = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+", description = "Volume up", whileLocked = true, repeat = true }
+"XF86AudioLowerVolume" = { run = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%-", description = "Volume down", whileLocked = true, repeat = true }
+"XF86AudioMute" = { run = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", description = "Mute", whileLocked = true }
+"XF86AudioMicMute" = { run = "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle", description = "Mute microphone", whileLocked = true }
+"XF86MonBrightnessUp" = { run = "brightnessctl set 5%+", description = "Brightness up", whileLocked = true, repeat = true }
+"XF86MonBrightnessDown" = { run = "brightnessctl set 5%-", description = "Brightness down", whileLocked = true, repeat = true }
 
 # Select a region and copy the screenshot to the clipboard
-[[startProcess]]
-command = "sh -c 'grim -g \"$(slurp)\" - | wl-copy'"
-description = "Screenshot region to clipboard"
-keys = [ "Print" ]
-modifiers = []
+"Print" = { run = "sh -c 'grim -g \"$(slurp)\" - | wl-copy'", description = "Screenshot region to clipboard" }
+
+# The default bindings (without super+shift+q, which is changed above):
+#"super+j" = "focusNext"
+#"super+k" = "focusPrevious"
+#"super+shift+j" = "moveWindowNext"
+#"super+shift+k" = "moveWindowPrevious"
+#"super+ctrl+Left" = "focusLeft"
+#"super+ctrl+Right" = "focusRight"
+#"super+ctrl+Up" = "focusUp"
+#"super+ctrl+Down" = "focusDown"
+#"super+ctrl+shift+Left" = "moveWindowLeft"
+#"super+ctrl+shift+Right" = "moveWindowRight"
+#"super+ctrl+shift+Up" = "moveWindowUp"
+#"super+ctrl+shift+Down" = "moveWindowDown"
+#"super+f" = "toggleFullscreen"
+
+#"super+space" = "toggleFloating"
+#"super+c" = "centerFloating"
+#"super+ctrl+h" = "moveFloatingLeft"
+#"super+ctrl+j" = "moveFloatingDown"
+#"super+ctrl+k" = "moveFloatingUp"
+#"super+ctrl+l" = "moveFloatingRight"
+#"super+ctrl+shift+h" = "resizeFloatingNarrower"
+#"super+ctrl+shift+j" = "resizeFloatingTaller"
+#"super+ctrl+shift+k" = "resizeFloatingShorter"
+#"super+ctrl+shift+l" = "resizeFloatingWider"
+
+#"super+1..9" = "goToTag"
+#"super+shift+1..9" = "moveWindowToTag"
+#"super+ctrl+1..9" = "toggleTagView"
+#"super+ctrl+shift+1..9" = "toggleWindowTag"
+#"super+Left" = "goToLeftTag"
+#"super+Right" = "goToRightTag"
+#"super+w" = "goToPreviousTag"
+#"super+shift+Left" = "moveWindowToLeftTag"
+#"super+shift+Right" = "moveWindowToRightTag"
+#"super+shift+w" = "moveWindowToPreviousTag"
+
+#"super+z" = "increaseMasterCount"
+#"super+x" = "decreaseMasterCount"
+#"super+l" = "increaseMasterWidth"
+#"super+h" = "decreaseMasterWidth"
+#"super+r" = "rotateClients"
+#"super+b" = "toggleStatusBar"
+
+#"super+t" = "toggleLayout"
+#"super+bracketleft" = "stackWindowLeft"
+#"super+bracketright" = "stackWindowRight"
+#"super+v" = "cycleColumnWidth"
+#"super+m" = "toggleColumnFullWidth"
+#"super+shift+c" = "centerColumn"
+
+#"super+comma" = "focusPreviousMonitor"
+#"super+period" = "focusNextMonitor"
+#"super+shift+comma" = "moveWindowToPreviousMonitor"
+#"super+shift+period" = "moveWindowToNextMonitor"
+
+#"super+shift+s" = "moveWindowToScratchpad"
+#"super+s" = "popScratchpad"
+
+#"super+slash" = "toggleHotkeyOverlay"
+#"super+Escape" = "lockSession"
+#"super+shift+r" = "reloadConfig"
+#"ctrl+alt+Delete" = "exitSession"
 
 # --- nimdow-wl-status click regions (%7 = button: 1 left, 3 right, 4/5 scroll; see man nimdow-wl) ---
 # Regions follow the segment order in ~/.config/nimdow-wl/status.toml: 1 updates, 2 weather, 3 memory,
@@ -103,7 +140,10 @@ clickRegion = 4
 command = "kitty --title Network -e nmtui"
 clickRegion = 7
 
-# The bar text is provided by nimdow-wl-status (it calls `nimdow-wl --status`).
+# The bar text is provided by nimdow-wl-status (it calls `nimdow-wl --status`). To use another
+# status program, remove it from the list and the clickRegion entries above, and add e.g.
+#   [status]
+#   command = "i3status-rs"
 # Wallpaper: "Reverie" (/usr/share/backgrounds/nimdow-wl/reverie.jpg)
 # (use any image with swaybg -i; a solid colour only: swaybg -c '#282828')
 [autostart]
@@ -141,6 +181,18 @@ exec = [
   barShowIndicator = true
   barTagPadding = 12 # space on each side of a tag label
   barTransparency = 255 # 0 to 255
+  #barPosition = "top" # or "bottom"
+  # A button at the bar's left that runs a command, showing a PNG icon or else a label:
+  # barMenuCommand = "fuzzel"
+  # barMenuIcon = "/usr/share/icons/hicolor/48x48/apps/menu.png"
+  #barMenuLabel = "Menu"
+  # The windows of the shown tags as buttons instead of the focused window's title; a click focuses one:
+  #barWindowList = false
+  #barWindowButtonWidth = 180
+  # Rounded backgrounds (default: none) behind the menu and window buttons, and behind the selected
+  # tags and the focused window's button:
+  # barButtonColor = "#3a3c4e"
+  # barActiveColor = "#44475a"
   # ttf-meslo-nerd provides the nerd-font icons.
   barFonts = [
     "MesloLGS Nerd Font:size=12:antialias=true",
@@ -150,6 +202,12 @@ exec = [
   gapSize = 8
   outerGap = 0
   resizeStep = 10
+  # Scrolling layout (see the monitor settings below): the widths in percent that super+v goes
+  # through, whether the focused column is always in the middle, and how long a movement takes
+  # in milliseconds (0: no animation).
+  #columnWidthPresets = [ 33, 50, 67 ]
+  #centerFocusedColumn = false
+  #animationDuration = 150
   # Floating windows: size (% of the usable area) of a tiled window made floating,
   # and pixels per keyboard move/resize step
   floatingWidth = 50
@@ -159,191 +217,53 @@ exec = [
   scratchpadWidth = 500
   scratchpadHeight = 300
   # General settings
+  #lockCommand = "swaylock -f -c 282828"
   loggingEnabled = false
   reverseTagScrolling = false
+  # Focus a window when the pointer moves onto it.
+  #focusFollowsMouse = false
   # The modifier held for moving and resizing windows with the mouse
   # (valid names: control, shift, alt, super, mod1, mod3, mod4, mod5).
   modKey = "super"
 
-# Input devices: all keys (keyboard layout, scrolling, ...) are listed in
-# /usr/share/nimdow-wl/config.default.toml.
+# Input devices. Every key is optional: a key that is not set leaves the compositor's
+# or libinput's default alone, so without this section nothing changes.
+# Invalid values are logged and ignored. Settings apply at startup, when a device is
+# plugged in and on config reload; a key removed later keeps its value until River
+# restarts (or the device is replugged).
+# Needs River 0.5 (river_input_manager_v1, river_xkb_config_v1, river_libinput_config_v1).
+
+[input.keyboard]
+  # The xkb keymap is built from layout, variant, options and model (as in setxkbmap -rules evdev).
+  # It is built when at least one of these four is set; the others use xkbcommon's defaults.
+  #layout = "us"               # one or more layouts, e.g. "us,de"
+  #variant = ""                # one per layout, e.g. "dvorak," (empty entries: the layout's default)
+  #options = ""                # e.g. "caps:escape,grp:alt_shift_toggle"
+  #model = ""                  # e.g. "pc105"
+  # Key repeat. If only one is set, the other one is River's default (25 and 600).
+  #repeatRate = 25             # keys per second, 0 turns repeating off
+  #repeatDelay = 600           # milliseconds before the repeat starts
+  #numlock = true              # num lock state on all keyboards (also after a keymap change)
+
+# Touchpads: libinput devices that support tap-to-click. A setting is only sent when the
+# device reports that it supports it.
 [input.touchpad]
-  tap = true
+  tap = true                  # tap to click
+  #naturalScroll = false       # content follows the fingers
+  #disableWhileTyping = true   # ignore the touchpad while typing
+  #accelSpeed = 0.0            # -1.0 (slowest) to 1.0 (fastest)
+  #accelProfile = "adaptive"   # adaptive | flat
+  #clickMethod = "clickfinger" # clickfinger (1/2/3 fingers = left/right/middle) | buttonareas
+  #scrollMethod = "twofinger"  # twofinger | edge | none
 
-# Window manager controls
-[controls]
-  [controls.reloadConfig]
-  keys = [ "r" ]
-  modifiers = [ "super", "shift" ]
+# Mice: the other libinput pointer devices.
+[input.mouse]
+  #naturalScroll = false
+  #accelSpeed = 0.0            # -1.0 to 1.0
+  #accelProfile = "flat"       # adaptive | flat
+  #leftHanded = false          # swap the left and right buttons
 
-  [controls.focusPrevious]
-  keys = [ "k" ]
-  modifiers = [ "super" ]
-
-  [controls.focusNext]
-  keys = [ "j" ]
-  modifiers = [ "super" ]
-
-  [controls.moveWindowPrevious]
-  keys = [ "k" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.moveWindowNext]
-  keys = [ "j" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.toggleFullscreen]
-  keys = [ "f" ]
-  modifiers = [ "super" ]
-
-  [controls.destroySelectedWindow]
-  keys = [ "q" ]
-  modifiers = [ "super" ]
-
-  [controls.goToPreviousTag]
-  keys = [ "w" ]
-  modifiers = [ "super" ]
-
-  [controls.moveWindowToPreviousTag]
-  keys = [ "w" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.focusPreviousMonitor]
-  keys = [ "comma" ]
-  modifiers = [ "super" ]
-
-  [controls.focusNextMonitor]
-  keys = [ "period" ]
-  modifiers = [ "super" ]
-
-  [controls.moveWindowToPreviousMonitor]
-  keys = [ "comma" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.moveWindowToNextMonitor]
-  keys = [ "period" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.increaseMasterCount]
-  keys = [ "z" ]
-  modifiers = [ "super" ]
-
-  [controls.decreaseMasterCount]
-  keys = [ "x" ]
-  modifiers = [ "super" ]
-
-  [controls.toggleFloating]
-  keys = [ "space" ]
-  modifiers = [ "super" ]
-
-  [controls.moveFloatingLeft]
-  keys = [ "h" ]
-  modifiers = [ "super", "control" ]
-
-  [controls.moveFloatingDown]
-  keys = [ "j" ]
-  modifiers = [ "super", "control" ]
-
-  [controls.moveFloatingUp]
-  keys = [ "k" ]
-  modifiers = [ "super", "control" ]
-
-  [controls.moveFloatingRight]
-  keys = [ "l" ]
-  modifiers = [ "super", "control" ]
-
-  [controls.resizeFloatingNarrower]
-  keys = [ "h" ]
-  modifiers = [ "super", "control", "shift" ]
-
-  [controls.resizeFloatingTaller]
-  keys = [ "j" ]
-  modifiers = [ "super", "control", "shift" ]
-
-  [controls.resizeFloatingShorter]
-  keys = [ "k" ]
-  modifiers = [ "super", "control", "shift" ]
-
-  [controls.resizeFloatingWider]
-  keys = [ "l" ]
-  modifiers = [ "super", "control", "shift" ]
-
-  [controls.centerFloating]
-  keys = [ "c" ]
-  modifiers = [ "super" ]
-
-  [controls.goToTag]
-  keys = [ "1", "2", "3", "4", "5", "6", "7", "8", "9" ]
-  modifiers = [ "super" ]
-
-  [controls.goToLeftTag]
-  keys = [ "Left" ]
-  modifiers = [ "super" ]
-
-  [controls.goToRightTag]
-  keys = [ "Right" ]
-  modifiers = [ "super" ]
-
-  [controls.moveWindowToTag]
-  keys = [ "1", "2", "3", "4", "5", "6", "7", "8", "9" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.moveWindowToLeftTag]
-  keys = [ "Left" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.moveWindowToRightTag]
-  keys = [ "Right" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.toggleTagView]
-  keys = [ "1", "2", "3", "4", "5", "6", "7", "8", "9" ]
-  modifiers = [ "super", "control" ]
-
-  [controls.toggleWindowTag]
-  keys = [ "1", "2", "3", "4", "5", "6", "7", "8", "9" ]
-  modifiers = [ "super", "shift", "control" ]
-
-  [controls.increaseMasterWidth]
-  keys = [ "l" ]
-  modifiers = [ "super" ]
-
-  [controls.decreaseMasterWidth]
-  keys = [ "h" ]
-  modifiers = [ "super" ]
-
-  [controls.moveWindowToScratchpad]
-  keys = [ "s" ]
-  modifiers = [ "super", "shift" ]
-
-  [controls.popScratchpad]
-  keys = [ "s" ]
-  modifiers = [ "super" ]
-
-  [controls.rotateClients]
-  keys = [ "r" ]
-  modifiers = [ "super" ]
-
-  [controls.toggleHotkeyOverlay]
-  # Lists all key bindings.
-  keys = [ "slash" ]
-  modifiers = [ "super" ]
-
-  [controls.lockSession]
-  # Runs lockCommand (default: swaylock -f -c 282828).
-  keys = [ "Escape" ]
-  modifiers = [ "super" ]
-
-  [controls.exitSession]
-  # Exits River (and nimdow-wl). Killing nimdow-wl alone leaves River running.
-  keys = [ "Delete" ]
-  modifiers = [ "control", "alt" ]
-
-  [controls.toggleStatusBar]
-  keys = [ "b" ]
-  modifiers = [ "super" ]
-
-# Monitors (more options: /usr/share/nimdow-wl/config.default.toml).
+# Monitors: tag settings for all of them ("default"), or for one by position or name.
 # Tags: Nerd Font numeric boxes (nf-md-numeric_N_box)
 [monitors]
   [monitors.default.tags]
@@ -356,3 +276,12 @@ exec = [
   7.displayString = "󰎶"  # numeric-7-box
   8.displayString = "󰎹"  # numeric-8-box
   9.displayString = "󰎼"  # numeric-9-box
+  # For one tag, or "all" of them:
+  # all.numMasterWindows = 2
+  # all.defaultMasterWidthPercentage = 60
+  # Tag 3 scrolls instead: windows in columns on an endless strip, new ones 60% wide (super+t switches).
+  # 3.layout = "scrolling"
+  # 3.columnWidthPercentage = 60
+
+  # [monitors.DP-1.tags]
+  # 2.displayString = "two"

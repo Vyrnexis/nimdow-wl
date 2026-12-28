@@ -68,7 +68,7 @@ control runs the
 setting (default
 .IR "swaylock -f -c 282828" ).
 While the session is locked all key and pointer bindings are disabled, except the
-.B [[startProcess]]
+.BR [keys]
 entries with
 .BR "whileLocked = true" .
 .
@@ -77,9 +77,9 @@ The
 .B toggleHotkeyOverlay
 control (Super+/) lists all key bindings of the loaded config, centred on the focused output.
 Escape, a click or the key again closes it, as does locking the session.
-A
-.B [[startProcess]]
-entry can have a
+A program in
+.B [keys]
+can have a
 .B description
 that is shown instead of its command.
 With
@@ -161,6 +161,11 @@ Starts nimdow-wl with the given config file.
 If it is missing or cannot be parsed, nimdow-wl prints the error and exits with status 1
 instead of falling back to the default config.
 .
+.TP
+.BR \-\-check\-config " [" \fIFILE\fR ]
+Prints what is wrong with the config file (or with FILE), without applying it.
+Exits with status 1 if there are problems.
+.
 .SS "Special IPC Commands"
 .TP
 .BI \-\-status " TEXT"
@@ -176,9 +181,7 @@ or writes it to a file.
 Meant for debugging, bug reports and tests.
 .
 .SS "IPC Commands"
-Every window manager control of the
-.B [controls]
-table is also a command line option.
+Every window manager control that can be bound to a key is also a command line option.
 Dashes are optional and the case is ignored:
 .B nimdow-wl \-\-toggle\-floating
 is the same as
@@ -315,6 +318,37 @@ Decreases the width of the master window.
 Rotate clients clockwise, making the last window master
 .
 .TP
+.BR --toggle-layout
+Switches the viewed tag between the master and stack layout and the scrolling layout.
+.
+.TP
+.BR --focus-left ", " --focus-right ", " --focus-up ", " --focus-down
+Focuses the window in that direction.
+.
+.TP
+.BR --move-window-left ", " --move-window-right ", " --move-window-up ", " --move-window-down
+Swaps the window with the one in that direction.
+In the scrolling layout, left and right move the whole column.
+.
+.TP
+.BR --stack-window-left ", " --stack-window-right
+Scrolling layout: puts the window into the column on that side,
+or, if it shares a column, into one of its own.
+.
+.TP
+.BR --cycle-column-width
+Scrolling layout: the next width of
+.BR columnWidthPresets .
+.
+.TP
+.BR --toggle-column-full-width
+Scrolling layout: the full width, and back.
+.
+.TP
+.BR --center-column
+Scrolling layout: puts the column in the middle of the screen.
+.
+.TP
 .BR --move-window-to-scratchpad
 Moves the selected window to the scratchpad.
 .
@@ -341,7 +375,19 @@ Shows or hides the key bindings overlay.
 Exits nimdow-wl (River exits with it).
 .
 .SH BAR TEXT AND CLICK REGIONS
-The status text may contain ANSI SGR colour sequences
+The status text is what the
+.B command
+of the
+.B [status]
+table prints, or is set with
+.BR "nimdow-wl \-\-status" .
+The command prints one line per update, or uses the i3bar protocol
+(as i3status, i3status-rust and i3blocks do); clicks on a block are then sent to it,
+unless there is a
+.B clickRegion
+for its position.
+.PP
+Plain status text may contain ANSI SGR colour sequences
 .RB ( ESC [ ... m ):
 0 resets, 30\-37 and 90\-97 set the foreground, 40\-47 and 100\-107 the background,
 39 and 49 restore the defaults,
@@ -398,7 +444,8 @@ The configuration is a TOML file, see
 for where it is found.
 .B /usr/share/nimdow-wl/config.default.toml
 documents every key.
-The file is reloaded with the
+Only what differs from the defaults has to be in the file.
+On Linux it is reloaded when it is saved, and everywhere with the
 .B reloadConfig
 control (Super+Shift+R).
 Its tables are:
@@ -408,9 +455,31 @@ Window, bar, tray, layout, floating, scratchpad and general settings
 (colours, fonts, gaps,
 .BR lockCommand ", " modKey ", ...)."
 .TP
+.B [keys]
+Key bindings, on top of the default ones:
+.RS
+.nf
+"super+q" = "destroySelectedWindow"
+"super+F1" = "goToTag 1"
+"alt+1..9" = "goToTag"
+"super+z" = "none"
+"super+Return" = { run = "kitty", description = "Terminal" }
+.fi
+.RE
+.IP
+A program can also have
+.B repeat
+(run again and again while the key is held) and
+.B whileLocked
+(stay active while the session is locked);
+{ control = "focusNext", repeat = true } sets
+.B repeat
+for a control.
+.TP
 .B [controls]
-Key bindings for the window manager controls (the IPC commands),
-as
+The older form of the key bindings for the window manager controls.
+With this table there are no default bindings.
+It has
 .B [controls.NAME]
 tables with
 .B keys
@@ -437,6 +506,10 @@ and
 (run again and again while the key is held) and
 .B clickRegion
 (see above).
+.TP
+.B [status]
+.BR command :
+prints the status text of the bar. It is started again when it ends.
 .TP
 .B [[appRule]]
 Window rules. The first rule whose

@@ -13,7 +13,9 @@ reads the input devices, nimdow-wl decides where windows go. It is a Wayland por
 
 - **Tiling** in the style of dwm: a master area and a stack, nine tags per monitor, floating and fullscreen windows,
   a scratchpad and app rules.
-- **Status bar** with tags, window title and status text with colours and click actions.
+- **Two layouts**, chosen per tag: master and stack, or columns that scroll sideways as in niri.
+- **Status bar** with tags, window title and status text from a script or any i3bar status program,
+  with colours and click actions.
 - **System tray** (StatusNotifierItem) with context menus and tooltips.
 - **Several monitors**, set up by number or name. An output that is plugged in again gets its windows and tags back.
 - **Scriptable**: every control is also a command, with an exit status and the state as JSON.
@@ -54,6 +56,7 @@ The keys to begin with:
 - [Getting started](doc/getting-started.md): tags, the layout, floating windows, first changes to the config
 - [Installation](doc/installation.md): packages, building from source, FreeBSD, starting a session
 - [Configuration](doc/configuration.md): every setting, monitors, app rules, input devices
+- [Scrolling layout](doc/scrolling.md): columns on a strip, in the style of niri
 - [Controls](doc/controls.md): every control and its default key
 - [Status bar and tray](doc/status-bar.md): status text, click actions, tray icons
 - [Command line](doc/command-line.md): commands and scripting

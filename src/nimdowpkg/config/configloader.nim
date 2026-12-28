@@ -8,6 +8,7 @@ import
 
 import
   apprules,
+  defaultkeys,
   tagsettings,
   tomlutil,
   ../wm/area,
@@ -19,14 +20,17 @@ import
 export options
 export tomlutil.parseHex
 
-const embeddedDefaultConfig = staticRead("../../../config.default.toml")
+const embeddedDefaultConfig* = staticRead("../../../config.default.toml")
   ## Last-resort copy of config.default.toml, used when no config file can be read.
 
 const processActionPrefix = "exec:"
   ## Keys the startProcess actions in `Config.actionIdentifierTable`, so a command
   ## equal to a control name cannot replace the built-in action.
 
-var configLoc*: string
+var
+  configLoc*: string
+  ## The text of the config file as read last (see configwatch.nim).
+  loadedText*: string
 
 proc userConfigPath*(): string =
   getConfigDir() / "nimdow-wl" / "config.toml"
@@ -61,6 +65,10 @@ proc seedUserConfig*(userPath, sourcePath: string, embeddedText = embeddedDefaul
   except Exception:
     log "could not create " & userPath & ": " & getCurrentExceptionMsg(), lvlWarn
     return sourcePath
+
+proc existingConfigPath*(): string =
+  ## As `findConfigPath`, but nothing is copied ("" : the built-in default).
+  if fileExists(userConfigPath()): userConfigPath() else: findSystemConfig()
 
 proc findConfigPath*(): string =
   ## User config, else the system one ($XDG_CONFIG_DIRS), else the embedded default
@@ -151,6 +159,11 @@ type
     gapSize*: uint
     outerGap*: uint
     resizeStep*: uint
+    ## Of the scrolling layout: the widths (percent) `cycleColumnWidth` goes
+    ## through, and the time in ms a movement takes.
+    columnWidthPresets*: seq[int]
+    centerFocusedColumn*: bool
+    animationDuration*: int
   MonitorSettings* = object
     tagSettings*: TagSettings
     barSettings*: BarSettings
@@ -161,9 +174,16 @@ type
   Binding* = object
     name*: string
     isProcess*: bool
+    ## Of a control ("goToTag 1"); "" if it is the key itself.
+    argument*: string
     description*: string
     ## Runs again and again while the key is held.
     repeat*: bool
+
+  ## Where a binding is from. A later source replaces the bindings of an earlier
+  ## one; the same key twice in one source is reported.
+  KeySource = enum
+    ksDefault, ksTables, ksKeys
 
   MonitorID* = int
   KeyIdentity = tuple[keysym: uint32, modifiers: uint32]
@@ -176,6 +196,7 @@ type
     whileLockedCombos*: HashSet[KeyCombo]
     keyIndex: Table[KeyIdentity, KeyCombo]
       ## One canonical KeyCombo per keysym + modifiers, so "r" and "R" share a binding.
+    keySources: Table[KeyIdentity, KeySource]
     regionClickActionTable*: Table[int, RegionClickAction]
     windowSettings*: WindowSettings
     scratchpadSettings*: ScratchpadSettings
@@ -188,6 +209,8 @@ type
     trayMonitor*: int
     trayIconTheme*: string
     lockCommand*: string
+    ## Prints the status text ([status] command); empty: none.
+    statusCommand*: string
     hotkeyOverlayAtStartup*: bool
     defaultMonitorSettings*: MonitorSettings
     # Specific monitor settings, by number and by output name ("DP-1"); see `settingsFor`.
@@ -204,11 +227,25 @@ const
   maxScratchpad = 10000
   maxRepeatRate = 1000
   maxRepeatDelay = 60_000
+  knownSections = ["appRule", "startProcess", "autostart", "status", "settings", "input",
+    "keys", "controls", "monitors"]
+  knownSettings* = ["borderWidth", "borderColorUnfocused", "borderColorFocused", "gapSize",
+    "outerGap", "resizeStep", "columnWidthPresets", "centerFocusedColumn", "animationDuration",
+    "floatingWidth", "floatingHeight", "floatingStep",
+    "scratchpadWidth", "scratchpadHeight", "focusFollowsMouse", "modKey",
+    "reverseTagScrolling", "barHeight", "barFonts", "barForegroundColor",
+    "barBackgroundColor", "barTransparency", "barSelectionColor", "barHasWindowsColor",
+    "barShowIndicator", "barTagPadding", "windowTitlePosition", "barPosition", "barMenuCommand",
+    "barMenuIcon", "barMenuLabel", "barWindowList", "barWindowButtonWidth", "barButtonColor",
+    "barActiveColor", "trayEnabled", "trayMonitor",
+    "trayIconPadding", "trayIconSpacing", "trayIconTheme", "menuBorderColor", "menuWidthMin",
+    "lockCommand", "hotkeyOverlayAtStartup", "loggingEnabled"]
   ## Controls that repeat while their key is held (unless `repeat = false`).
   repeatingControls = {
     wmcIncreaseMasterWidth, wmcDecreaseMasterWidth, wmcMoveFloatingLeft, wmcMoveFloatingDown,
     wmcMoveFloatingUp, wmcMoveFloatingRight, wmcResizeFloatingNarrower,
-    wmcResizeFloatingTaller, wmcResizeFloatingShorter, wmcResizeFloatingWider
+    wmcResizeFloatingTaller, wmcResizeFloatingShorter, wmcResizeFloatingWider,
+    wmcFocusLeft, wmcFocusRight
   }
 
 proc removeTransparencyFromHexColor(color: int): int =
@@ -245,7 +282,9 @@ proc defaultMonitorSettings(): MonitorSettings =
   result.layoutSettings = LayoutSettings(
     gapSize: 12,
     outerGap: 0,
-    resizeStep: 10
+    resizeStep: 10,
+    columnWidthPresets: @[33, 50, 67],
+    animationDuration: 150
   )
   result.tagSettings = createDefaultTagSettings()
 
@@ -310,21 +349,31 @@ proc configureAction*(this: Config, actionName: string, actionInvokee: Action) =
   this.actionIdentifierTable[actionName] = actionInvokee
 
 proc registerCombo(
-  this: Config, keyCombo: KeyCombo, action: Action, binding: Binding, whileLocked = false
+  this: Config, keyCombo: KeyCombo, action: Action, binding: Binding, whileLocked = false,
+  source = ksTables
 ) =
   ## Binds `action` to the combo; an equivalent combo spelled differently is replaced.
   let identity: KeyIdentity = (keyCombo.key.toKeysym(), keyCombo.modifiers)
   var combo = keyCombo
   if this.keyIndex.hasKey(identity):
     combo = this.keyIndex[identity]
-    log "Key \"" & keyCombo.key & "\" duplicates \"" & combo.key & "\"; using the later binding", lvlWarn
+    if this.keySources[identity] == source:
+      log "Key \"" & keyCombo.key & "\" duplicates \"" & combo.key & "\"; using the later binding", lvlWarn
   else:
     this.keyIndex[identity] = keyCombo
+  this.keySources[identity] = source
   this.keyComboTable[combo] = action
   this.bindings[combo] = binding
   if whileLocked:
     this.whileLockedCombos.incl combo
   else:
+    this.whileLockedCombos.excl combo
+
+proc unregisterCombo(this: Config, keyCombo: KeyCombo) =
+  var combo: KeyCombo
+  if this.keyIndex.pop((keyCombo.key.toKeysym(), keyCombo.modifiers), combo):
+    this.keyComboTable.del combo
+    this.bindings.del combo
     this.whileLockedCombos.excl combo
 
 proc getModifierMask(modifier: TomlValueRef): Option[uint32] =
@@ -479,6 +528,7 @@ proc populateMonitorSettings(this: Config, configTable: TomlTable) =
           " (use 1, 2, ... or an output name such as DP-1)", lvlError
         continue
 
+    settingsToml.tableVal.reportUnknown("[monitors." & monitorIDStr & "]", ["tags"])
     var monitorSettings: MonitorSettings = deepcopy this.defaultMonitorSettings
 
     if settingsToml.hasKey("tags"):
@@ -492,6 +542,119 @@ proc populateMonitorSettings(this: Config, configTable: TomlTable) =
     else:
       this.monitorSettings[monitorID] = monitorSettings
 
+proc parseCombos(text: string): seq[KeyCombo] =
+  ## "super+shift+q", or "super+1..9" for a range of number keys.
+  ## Raises a ValueError with what is wrong.
+  var names = text.split('+')
+  if text.endsWith("++") or text == "+":
+    # The plus key itself.
+    names.setLen names.len - 1
+    names[^1] = "plus"
+  var modifiers = 0'u32
+  for name in names[0 ..< ^1]:
+    let modifier = name.strip().toLowerAscii()
+    if not ModifierTable.hasKey(modifier):
+      raise newException(ValueError, "unknown modifier \"" & name.strip() &
+        "\" (use super, shift, ctrl or alt)")
+    modifiers = modifiers or ModifierTable[modifier]
+  let key = names[^1].strip()
+  if key.len == 4 and key[1 .. 2] == ".." and key[0] in Digits and key[3] in Digits:
+    for digit in key[0] .. key[3]:
+      result.add ($digit, modifiers)
+  elif key.toKeysym() == NoSymbol:
+    raise newException(ValueError, "unknown key \"" & key & "\"")
+  else:
+    result.add (key, modifiers)
+
+proc bindControl(this: Config, combos: seq[KeyCombo], text: string, repeat: Option[bool],
+    source: KeySource) =
+  ## `text`: a control with its argument, if any ("goToTag 1").
+  ## Raises a ValueError with what is wrong.
+  let
+    words = text.splitWhitespace()
+    command = if words.len > 0: parseCommand(words[0]) else: none(WMCommand)
+  if command.isNone or command.get == wmcStatus:
+    var names: seq[string]
+    for command in WMCommand:
+      names.add command.controlName
+    let hint = if words.len > 0: didYouMean(words[0], names) else: ""
+    raise newException(ValueError, "unknown control \"" & text & "\"" &
+      (if hint.len > 0: hint else: "; to run a program, use { run = \"...\" }"))
+  let argument = words[1 .. ^1].join(" ")
+  if command.get notin tagCommands and argument.len > 0:
+    raise newException(ValueError, words[0] & " takes no argument")
+  if not this.actionIdentifierTable.hasKey($command.get):
+    return # (Only in unit tests.)
+  let action = this.actionIdentifierTable[$command.get]
+  for combo in combos:
+    if command.get in tagCommands:
+      let tag = if argument.len > 0: argument else: combo.key
+      if tag.len != 1 or tag[0] notin {'1' .. '9'}:
+        raise newException(ValueError, words[0] & " needs a tag from 1 to 9, e.g. \"" &
+          command.get.controlName & " 1\"")
+    this.registerCombo(
+      combo,
+      if argument.len > 0:
+        proc(combo: KeyCombo) = action((argument, combo.modifiers))
+      else:
+        action,
+      Binding(name: $command.get, argument: argument,
+        repeat: repeat.get(command.get in repeatingControls)),
+      source = source
+    )
+
+proc bindKeys(this: Config, keys: string, value: TomlValueRef) =
+  ## One entry of `[keys]`. Raises a ValueError with what is wrong.
+  let combos = parseCombos(keys)
+  case value.kind
+  of TomlValueKind.String:
+    if value.stringVal == "none":
+      for combo in combos:
+        this.unregisterCombo(combo)
+    else:
+      this.bindControl(combos, value.stringVal, none(bool), ksKeys)
+  of TomlValueKind.Table:
+    let
+      entry = value.tableVal
+      control = entry.requireStr("control")
+      run = entry.requireStr("run")
+      repeat = entry.getBool("repeat")
+    entry.reportUnknown("[keys] \"" & keys & "\"",
+      if control.isSome: @["control", "repeat"]
+      else: @["run", "description", "whileLocked", "repeat"])
+    if control.isSome:
+      this.bindControl(combos, control.get, repeat, ksKeys)
+    elif run.isSome:
+      let command = run.get
+      for combo in combos:
+        this.registerCombo(
+          combo, (proc(combo: KeyCombo) = runCommand(command)),
+          Binding(
+            name: command, isProcess: true,
+            description: entry.getStr("description").get(""), repeat: repeat.get(false)
+          ),
+          entry.getBool("whileLocked").get(false), ksKeys
+        )
+    else:
+      raise newException(ValueError, "needs run = \"PROGRAM\" or control = \"NAME\"")
+  else:
+    raise newException(ValueError, "must be a control, \"none\" or { run = \"...\" }")
+
+proc populateKeysTable(this: Config, configTable: TomlTable) =
+  if not configTable.hasKey("keys"):
+    return
+  if configTable["keys"].kind != TomlValueKind.Table:
+    raise newException(ValueError, "is not a table")
+  for keys, value in configTable["keys"].tableVal.pairs:
+    guarded "[keys] \"" & keys & "\"":
+      this.bindKeys(keys, value)
+
+proc bindDefaultKeys(this: Config, configTable: TomlTable) =
+  if configTable.hasKey("controls"):
+    return
+  for (keys, control) in builtInKeys:
+    this.bindControl(parseCombos(keys), control, none(bool), ksDefault)
+
 proc populateControlsTable(this: Config, configTable: TomlTable) =
   if not configTable.hasKey("controls"):
     return
@@ -503,10 +666,14 @@ proc populateControlsTable(this: Config, configTable: TomlTable) =
   for action, controlToml in controlsTable.tableVal.pairs():
     let commandOpt = parseCommand(action)
     if commandOpt.isNone:
-      log "Unknown control \"" & action & "\" ignored (removed or misspelled)", lvlWarn
+      var names: seq[string]
+      for command in WMCommand:
+        names.add command.controlName
+      log "Unknown control \"" & action & "\" ignored" & didYouMean(action, names), lvlWarn
     elif controlToml.kind != TomlValueKind.Table:
       log "Invalid control \"" & action & "\": expected a table with keys and modifiers", lvlError
     else:
+      controlToml.tableVal.reportUnknown("[controls." & action & "]", ["keys", "modifiers", "repeat"])
       guarded "control \"" & action & "\"":
         this.populateControlAction(
           Binding(
@@ -543,6 +710,8 @@ proc populateExternalProcessSettings(this: Config, configTable: TomlTable) =
       if commandOpt.isNone:
         raise newException(Exception, "Invalid \"startProcess\" configuration: Missing \"command\" string!")
       let command = commandOpt.get
+      declaration.reportUnknown("startProcess \"" & command & "\"",
+        ["command", "keys", "modifiers", "description", "whileLocked", "repeat", "clickRegion"])
 
       if declaration.hasKey("clickRegion"):
         # An invalid region is logged and does not turn the entry into a key binding.
@@ -571,6 +740,19 @@ proc populateLayoutSettings*(
   layoutSettings.gapSize.setNum(settingsTable, "gapSize", 0, maxPixels)
   layoutSettings.outerGap.setNum(settingsTable, "outerGap", 0, maxPixels)
   layoutSettings.resizeStep.setNum(settingsTable, "resizeStep", 1, maxPixels)
+  layoutSettings.animationDuration.setNum(settingsTable, "animationDuration", 0, 2000)
+  setIfSome layoutSettings.centerFocusedColumn, settingsTable.getBool("centerFocusedColumn")
+  if settingsTable.hasKey("columnWidthPresets"):
+    var presets: seq[int]
+    let list = settingsTable["columnWidthPresets"]
+    if list.kind == TomlValueKind.Array:
+      for value in list.arrayVal:
+        if value.kind == TomlValueKind.Int and value.intVal in 10 .. 100:
+          presets.add value.intVal.int
+    if presets.len == 0 or presets.len != list.arrayVal.len:
+      log "columnWidthPresets must be a list of percentages from 10 to 100; ignored", lvlWarn
+    else:
+      layoutSettings.columnWidthPresets = presets
 
 proc populateBarSettings*(this: Config, barSettings: var BarSettings, settingsTable: TomlTableRef) =
   let wtp = settingsTable.getStr("windowTitlePosition")
@@ -644,6 +826,7 @@ proc populateGeneralSettings*(this: Config, configTable: TomlTable) =
     return
 
   let settingsTable = configTable["settings"].tableVal
+  settingsTable.reportUnknown("[settings]", knownSettings)
   guarded "bar settings":
     this.populateBarSettings(this.defaultMonitorSettings.barSettings, settingsTable)
   guarded "layout settings":
@@ -688,14 +871,13 @@ proc populateInputSettings*(this: Config, configTable: TomlTable) =
   if not configTable.hasKey("input") or configTable["input"].kind != TomlValueKind.Table:
     return
   let input = configTable["input"].tableVal
+  input.reportUnknown("[input]", ["keyboard", "touchpad", "mouse"])
 
   proc section(name: string, known: openArray[string]): TomlTableRef =
     ## The table (empty if missing); keys it does not support are reported.
     if input.hasKey(name):
       if input[name].kind == TomlValueKind.Table:
-        for key in input[name].tableVal.keys:
-          if key notin known:
-            log "[input." & name & "]: unknown key \"" & key & "\" ignored", lvlWarn
+        input[name].tableVal.reportUnknown("[input." & name & "]", known)
         return input[name].tableVal
       log "[input." & name & "] is not a table", lvlWarn
     newTTable().tableVal
@@ -729,22 +911,41 @@ proc populateInputSettings*(this: Config, configTable: TomlTable) =
     pointerKeys & @["tap", "disableWhileTyping", "clickMethod", "scrollMethod"]).pointerSettings(true)
   this.input.mouse = section("mouse", pointerKeys & @["leftHanded"]).pointerSettings(false)
 
+proc populateStatusSettings*(this: Config, configTable: TomlTable) =
+  if not configTable.hasKey("status"):
+    return
+  if configTable["status"].kind != TomlValueKind.Table:
+    log "[status] is not a table", lvlWarn
+    return
+  let status = configTable["status"].tableVal
+  status.reportUnknown("[status]", ["command"])
+  setIfSome this.statusCommand, status.getStr("command")
+
 proc populateKeyComboTable*(this: Config, configTable: TomlTable) =
   ## Reads the user's configuration file and set the keybindings.
+  guarded "default keys":
+    this.bindDefaultKeys(configTable)
   guarded "controls":
     this.populateControlsTable(configTable)
   guarded "monitors":
     this.populateMonitorSettings(configTable)
   guarded "startProcess":
     this.populateExternalProcessSettings(configTable)
+  guarded "[keys]":
+    this.populateKeysTable(configTable)
 
 proc load*(this: Config, configTable: TomlTable): bool {.discardable.} =
   ## Populates the whole config. Never raises: bad entries are logged and skipped.
   ## Actions (`configureAction`) must be registered first, as controls refer to them.
   ## Returns false when the key bindings are unusable: `[controls]` is not a
   ## table, or no key binding was created at all.
+  for key in configTable.keys:
+    if key notin knownSections:
+      log "unknown section or key \"" & key & "\"" & didYouMean(key, knownSections), lvlWarn
   this.populateAppRules(configTable)
   this.populateGeneralSettings(configTable)
+  guarded "status":
+    this.populateStatusSettings(configTable)
   this.populateKeyComboTable(configTable)
   guarded "input settings":
     this.populateInputSettings(configTable)
@@ -771,7 +972,8 @@ proc loadConfigFile*(strict = false): TomlTable =
   try:
     if configLoc.len == 0:
       return parseConfig(embeddedDefaultConfig)
-    return parseConfig(readFile(configLoc))
+    loadedText = readFile(configLoc)
+    return parseConfig(loadedText)
   except Exception:
     if strict:
       raise

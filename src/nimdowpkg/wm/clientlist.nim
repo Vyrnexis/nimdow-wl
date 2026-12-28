@@ -7,14 +7,18 @@ import
 import
   client,
   tags,
-  masterstack
+  masterstack,
+  scrolling
 
-export tags, masterstack, client, lists, sets
+export tags, masterstack, scrolling, client, lists, sets
 
 type
   Tag* = ref object
     id*: TagID
     layout*: MasterStackLayout
+    scroll*: ScrollingLayout
+    ## Which of the two is in use.
+    kind*: LayoutKind
 
   ClientNode* = DoublyLinkedNode[Client]
 
@@ -26,10 +30,12 @@ type
     tags*: seq[Tag]
     selectedTags*: OrderedSet[TagID]
 
-proc newTag*(id: TagID, layout: MasterStackLayout): Tag =
+proc newTag*(id: TagID, layout: MasterStackLayout, kind = lkMaster): Tag =
   Tag(
     id: id,
-    layout: layout
+    layout: layout,
+    scroll: ScrollingLayout(),
+    kind: kind
   )
 
 proc newTaggedClients*(): TaggedClients = TaggedClients()

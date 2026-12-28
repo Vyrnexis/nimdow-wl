@@ -64,8 +64,13 @@ proc goToTag*(this: WindowManager, tagID: TagID) =
   this.selectedMonitor.setSelectedTags(destTag)
 
 proc modMasterWidth(this: WindowManager, sign: int) =
-  ## Widens (`sign` 1) or narrows (-1) the master area by the resize step.
+  ## Widens (`sign` 1) or narrows (-1) the master area, or the column in a
+  ## scrolling layout, by the resize step.
   let diff = sign * this.selectedMonitor.monitorSettings.layoutSettings.resizeStep.int
+  if this.selectedMonitor.scrollLayout != nil:
+    this.selectedMonitor.withScrolled(layout, client):
+      layout.setColumnPixels(client, layout.columnPixels(client) + diff)
+    return
   this.withLayout(layout):
     let screenWidth = layout.calcScreenWidth(this.selectedMonitor.layoutOffset)
     if
@@ -225,6 +230,8 @@ proc reloadConfig*(this: WindowManager) =
 
   applyInput(this.config.input)
 
+  this.syncStatusProgram()
+
   # trayEnabled may have changed: start or stop the tray.
   if this.tray != nil and this.tray.alive:
     this.tray.setTheme(this.config.trayIconTheme)
@@ -260,6 +267,17 @@ proc stepFloating(this: WindowManager, dx, dy, dw, dh: int) =
   ## Moves/resizes the selected floating window by the configured steps.
   let step = this.selectedMonitor.windowSettings.floatingStep
   this.selectedMonitor.adjustFloating(dx * step, dy * step, dw * step, dh * step)
+
+proc moveWindow(this: WindowManager, direction: Direction) =
+  let client = this.selectedMonitor.taggedClients.currClient
+  if client != nil and client.isFloating:
+    case direction
+    of dirLeft: this.stepFloating(-1, 0, 0, 0)
+    of dirRight: this.stepFloating(1, 0, 0, 0)
+    of dirUp: this.stepFloating(0, -1, 0, 0)
+    of dirDown: this.stepFloating(0, 1, 0, 0)
+  else:
+    this.selectedMonitor.moveDirection(direction)
 
 proc perform(this: WindowManager, command: WMCommand, key: string) =
   ## Runs a command. `key` is its argument: the key name of the key combo, or
@@ -314,6 +332,30 @@ proc perform(this: WindowManager, command: WMCommand, key: string) =
   of wmcMoveWindowToScratchpad: this.moveWindowToScratchpad()
   of wmcPopScratchpad: this.popScratchpad()
   of wmcRotateClients: this.selectedMonitor.rotateClients()
+  of wmcToggleLayout: this.selectedMonitor.toggleLayout()
+  of wmcFocusLeft: this.selectedMonitor.focusDirection(dirLeft)
+  of wmcFocusRight: this.selectedMonitor.focusDirection(dirRight)
+  of wmcFocusUp: this.selectedMonitor.focusDirection(dirUp)
+  of wmcFocusDown: this.selectedMonitor.focusDirection(dirDown)
+  of wmcMoveWindowLeft: this.moveWindow(dirLeft)
+  of wmcMoveWindowRight: this.moveWindow(dirRight)
+  of wmcMoveWindowUp: this.moveWindow(dirUp)
+  of wmcMoveWindowDown: this.moveWindow(dirDown)
+  of wmcStackWindowLeft:
+    this.selectedMonitor.withScrolled(layout, client):
+      layout.stack(client, dirLeft)
+  of wmcStackWindowRight:
+    this.selectedMonitor.withScrolled(layout, client):
+      layout.stack(client, dirRight)
+  of wmcCycleColumnWidth:
+    this.selectedMonitor.withScrolled(layout, client):
+      layout.cycleWidth(client, this.selectedMonitor.monitorSettings.layoutSettings.columnWidthPresets)
+  of wmcToggleColumnFullWidth:
+    this.selectedMonitor.withScrolled(layout, client):
+      layout.toggleFullWidth(client)
+  of wmcCenterColumn:
+    this.selectedMonitor.withScrolled(layout, client):
+      layout.center(client)
   of wmcToggleStatusBar: this.selectedMonitor.toggleStatusBar()
   of wmcDumpState: this.dumpState(key) # The key is the output file.
   # Ends the whole River session (killing nimdow alone leaves River running).

@@ -106,9 +106,7 @@ proc parseAppRules*(table: TomlTable): seq[AppRule] =
         raise newException(Exception, "appRule must be a table!")
 
       let appRuleTable = appRuleTableToml.tableVal
-      for key in appRuleTable.keys:
-        if key notin knownKeys:
-          log "appRule " & $(index + 1) & ": unknown key \"" & key & "\" ignored", lvlWarn
+      appRuleTable.reportUnknown("appRule " & $(index + 1), knownKeys)
       let appRule = newAppRule()
       appRule.title = appRuleTable.getStringProperty("title")
       appRule.class = appRuleTable.getStringProperty("class")

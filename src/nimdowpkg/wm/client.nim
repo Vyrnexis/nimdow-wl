@@ -57,6 +57,15 @@ type
     sentX*, sentY*: int
     sentBorderWidth*: int32
     sentBorderColor*: int
+    ## Where it is drawn while it glides to its place, see glide.nim
+    ## (`wasDrawn`: it was shown in the last frame).
+    drawn*, glideFrom*, glideTo*: Point[int]
+    glideStart*: MonoTime
+    wasDrawn*: bool
+    ## Scrolled out of its monitor: hidden although `isVisible`.
+    offscreen*: bool
+    ## The clip box last sent (width 0: none).
+    sentClip*: tuple[x, y, width, height: int]
     # Window info reported by River.
     appId*: string
     title*: string

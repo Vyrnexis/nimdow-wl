@@ -45,12 +45,30 @@ type
     wmcMoveWindowToScratchpad = "movewindowtoscratchpad"
     wmcPopScratchpad = "popscratchpad"
     wmcRotateClients = "rotateclients"
+    wmcToggleLayout = "togglelayout"
+    wmcFocusLeft = "focusleft"
+    wmcFocusRight = "focusright"
+    wmcFocusUp = "focusup"
+    wmcFocusDown = "focusdown"
+    wmcMoveWindowLeft = "movewindowleft"
+    wmcMoveWindowRight = "movewindowright"
+    wmcMoveWindowUp = "movewindowup"
+    wmcMoveWindowDown = "movewindowdown"
+    wmcStackWindowLeft = "stackwindowleft"
+    wmcStackWindowRight = "stackwindowright"
+    wmcCycleColumnWidth = "cyclecolumnwidth"
+    wmcToggleColumnFullWidth = "togglecolumnfullwidth"
+    wmcCenterColumn = "centercolumn"
     wmcToggleStatusBar = "togglestatusbar"
     wmcStatus = "status"
     wmcDumpState = "dumpstate"
     wmcExitSession = "exitsession"
     wmcLockSession = "locksession"
     wmcToggleHotkeyOverlay = "togglehotkeyoverlay"
+
+const
+  ## Their argument is a tag number. On a number key it may be left out.
+  tagCommands* = {wmcGoToTag, wmcMoveWindowToTag, wmcToggleTagView, wmcToggleWindowTag}
 
 proc parseCommand*(name: string): Option[WMCommand] =
   ## The control with this name. Case, dashes and underscores do not matter:
@@ -59,6 +77,11 @@ proc parseCommand*(name: string): Option[WMCommand] =
   for command in WMCommand:
     if $command == plain:
       return some(command)
+
+proc controlName*(command: WMCommand): string =
+  ## As written in the config: wmcGoToTag is "goToTag".
+  result = command.symbolName["wmc".len .. ^1]
+  result[0] = result[0].toLowerAscii
 
 proc dashedName*(command: WMCommand): string =
   ## As shown by `--help`: wmcGoToTag is "go-to-tag".

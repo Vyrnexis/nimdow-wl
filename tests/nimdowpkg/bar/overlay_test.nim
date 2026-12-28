@@ -71,7 +71,7 @@ describe "Hotkey overlay content":
     assert OverlayRow(label: "Focus next window", keys: "Super + J") in all
     assert OverlayRow(label: "Show key bindings", keys: "Super + /") in all
     # No description: the command is shown.
-    assert OverlayRow(label: "alacritty", keys: "Super + Enter") in all
+    assert OverlayRow(label: "Terminal", keys: "Super + Enter") in all
 
   it "lists the desktop config with its descriptions":
     let sections = contentOf("packaging/desktop/config.toml")

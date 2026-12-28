@@ -5,6 +5,7 @@ import
 import
   ipc,
   ../config/configloader,
+  ../sys/logger,
   ../wm/commands
 
 const nimbleFile = staticRead("../../../nimdow.nimble")
@@ -31,6 +32,7 @@ Options:
   -h, --help                show this help
   -v, --version             show the version
   -c, --config FILE         start with another config file
+  --check-config [FILE]     print what is wrong with a config file, without applying it
 
 Commands:
   --status TEXT             set the status text of the bar
@@ -73,6 +75,26 @@ proc runCommand(command: WMCommand, arguments: seq[string]) =
   if reply.text.len > 0:
     echo reply.text
 
+proc checkConfig(path: string) {.noreturn.} =
+  ## Prints the problems; exits with 1 if there are any.
+  logger.silent = true
+  configloader.configLoc = path
+  let name = if path.len > 0: path else: "built-in config"
+  let problems = collectProblems:
+    try:
+      let config = newConfig()
+      for command in WMCommand:
+        config.configureAction($command, proc(combo: KeyCombo) = discard)
+      if not config.load(loadConfigFile(strict = true)):
+        log "[controls] is invalid or there are no key bindings", lvlError
+    except Exception:
+      log getCurrentExceptionMsg(), lvlError
+  for problem in problems:
+    stderr.writeLine name & ": " & problem
+  if problems.len == 0:
+    echo name & ": no problems found"
+  quit(if problems.len > 0: 1 else: 0)
+
 proc handleOption(option: string, arguments: seq[string]): bool =
   ## Returns if nimdow-wl execution should continue.
   case option.toLowerAscii
@@ -80,6 +102,8 @@ proc handleOption(option: string, arguments: seq[string]): bool =
     echo usage % controlList()
   of "v", "version":
     echo "nimdow-wl ", version, (if commit.len > 0: " - Commit " & commit else: "")
+  of "check-config", "checkconfig", "check_config":
+    checkConfig(if arguments.len > 0: arguments[0] else: existingConfigPath())
   of "c", "config":
     if arguments.len == 0:
       fail "--config needs a file: nimdow-wl --config FILE"

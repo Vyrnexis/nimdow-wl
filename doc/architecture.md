@@ -47,7 +47,7 @@ The bar, the hotkey overlay and the tray menus are drawn by nimdow-wl itself, as
 
 | Directory | Contents |
 | --- | --- |
-| `wm/` | The window manager: state types, monitors, tags, master/stack layout, River event handlers, actions |
+| `wm/` | The window manager: state types, monitors, tags, the two layouts, River event handlers, actions |
 | `config/` | TOML config loading (`configloader.nim`), key parsing, app rules, per-tag settings |
 | `bar/` | Status bar, status text parsing (ANSI), fonts, pointer input, hotkey overlay |
 | `tray/` | System tray: sd-bus bindings, StatusNotifier watcher/host, dbusmenu, icons, menu popups |
@@ -66,6 +66,7 @@ Key files in `wm/`:
 | `outputs.nim`, `monitor.nim` | Outputs and the `Monitor` (tags, clients, bar, usable area) |
 | `clientlist.nim`, `tags.nim`, `client.nim` | Per-tag client lists and the `Client` object |
 | `masterstack.nim`, `area.nim` | The master/stack layout and geometry |
+| `scrolling.nim`, `glide.nim` | The scrolling layout and the animation of its windows |
 | `seats.nim` | Seats, key bindings, pointer move/resize |
 | `actions.nim`, `commands.nim` | Everything a key binding or IPC command can do; the command names |
 | `inputconfig.nim` | Keyboard and libinput settings |
@@ -124,6 +125,11 @@ Concepts:
   once. The code is in `wm/clientlist.nim` and `wm/monitor.nim`, and the per-tag settings in `config/tagsettings.nim`.
 - **Master/stack** (`wm/masterstack.nim`): the first N windows share the master area, the rest are stacked beside it.
   The monitor's usable area excludes the bar and the space reserved by layer surfaces.
+- **Scrolling** (`wm/scrolling.nim`): each tag has a `ScrollingLayout`, a list of columns and the offset of the view.
+  It takes over the tiled clients in the tag's order and knows nothing about River. When a tag scrolls, a client's
+  target position can be outside the monitor. `wm/glide.nim` moves `client.drawn` from where it is to the target, with a
+  timer that calls `markDirty` for each frame. The sequence sends the drawn position, cuts windows at the
+  monitor's edge with `set_clip_box` so they don't show on the next monitor, and hides those that are entirely outside.
 - **Floating**: floating windows keep their own position and size and are drawn above tiled ones. Tiled windows are
   told they are tiled (`set_tiled`). nimdow-wl draws its own borders and asks clients to use server-side decoration.
 - **Fullscreen**: River does the sizing; nimdow-wl sends `fullscreen`/`exit_fullscreen` for the monitor's output.
@@ -202,12 +208,12 @@ it.
 
 ## Config reload and input devices
 
-- **Reload** is the `reloadConfig` command (a key binding or `nimdow-wl --reloadConfig`). There is no file watcher.
-  The file is read strictly: if it is broken, or its `[controls]` is invalid or yields no key bindings, the running
-  config stays. Otherwise the monitors, input settings and tray (started, stopped or re-themed) are updated, and key
-  bindings are recreated in the next manage sequence. Master counts and widths changed at runtime are kept unless the
-  configured value changed. The warnings and errors of a start or reload go to `configProblems`, which the overlay
-  shows.
+- **Reload** is the `reloadConfig` command (a key binding or `nimdow-wl --reloadConfig`). On Linux it also runs when the
+  file is saved (`sys/configwatch.nim`, inotify), unless its text is what was loaded last. The file is read strictly: if
+  it is broken, or its `[controls]` is invalid or yields no key bindings, the running config stays. Otherwise the
+  monitors, input settings and tray (started, stopped or re-themed) are updated, and key bindings are recreated in the
+  next manage sequence. Master counts and widths changed at runtime are kept unless the configured value changed. The
+  warnings and errors of a start or reload go to `configProblems`, which the overlay shows.
 - **Input** (`wm/inputconfig.nim`): River exposes each device as three linked objects (`river_input_device_v1`,
   `river_xkb_keyboard_v1`, `river_libinput_device_v1`). Settings from `[input]` are applied when a device is complete,
   when the keymap is ready and on reload. Unset settings are never sent. None of this needs a manage sequence.

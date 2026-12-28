@@ -15,7 +15,9 @@ import
   nimdowpkg/wm/commands,
   nimdowpkg/sys/spawn,
   nimdowpkg/sys/session,
+  nimdowpkg/sys/configwatch,
   nimdowpkg/sys/restart,
+  nimdowpkg/sys/statusprogram,
   nimdowpkg/sys/logger
 
 from parsetoml import TomlTable
@@ -111,6 +113,9 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
     selector.registerHandle(ipcSocketFd, {Event.Read}, 0)
   if quitFd >= 0:
     selector.registerHandle(quitFd.int, {Event.Read}, 0)
+  var configWatch = watchConfig(configloader.configLoc)
+  if configWatch.fd >= 0:
+    selector.registerHandle(configWatch.fd, {Event.Read}, 0)
 
   # What each handle is registered for (the selector is only told about changes).
   var
@@ -118,6 +123,8 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
     # The tray's D-Bus connection (-1 while it is not registered with the selector).
     trayFd = -1
     trayWanted: set[Event]
+    # The output of the [status] command (-1 as above).
+    statusFd = -1
 
   while not quitRequested:
     # Standard libwayland read protocol: dispatch whatever is queued, flush our
@@ -161,17 +168,43 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
         trayWanted = wanted
       timeout = tray.timeoutMs()
 
+    # The [status] command: its output, and when to start it again.
+    let status = nimdow.statusProgram
+    if status != nil:
+      if statusFd < 0 and status.fd >= 0:
+        statusFd = status.fd
+        selector.registerHandle(statusFd, {Event.Read}, 0)
+        # The fd must leave the selector before it is closed (and reused).
+        status.onClose = proc(fd: int) =
+          if statusFd == fd:
+            try:
+              selector.unregister(fd)
+            except CatchableError:
+              discard
+            statusFd = -1
+      let restart = status.timeoutMs()
+      if restart >= 0 and (timeout < 0 or restart < timeout):
+        timeout = restart
+
+    let reloadDue = configWatch.timeoutMs()
+    if reloadDue >= 0 and (timeout < 0 or reloadDue < timeout):
+      timeout = reloadDue
+
     let menuTimeout = nimdow.timerTimeoutMs()
     if menuTimeout >= 0 and (timeout < 0 or menuTimeout < timeout):
       timeout = menuTimeout
 
-    var displayReadable, ipcReadable = false
+    var displayReadable, ipcReadable, statusReadable = false
     for event in selector.select(timeout):
       if event.fd == displayFd:
         if Event.Read in event.events or Event.Error in event.events:
           displayReadable = true
       elif ipcSocketFd >= 0 and event.fd == ipcSocketFd:
         ipcReadable = true
+      elif event.fd == configWatch.fd:
+        configWatch.read()
+      elif event.fd == statusFd:
+        statusReadable = true
       elif quitFd >= 0 and event.fd == quitFd.int:
         quitRequested = true
 
@@ -180,8 +213,18 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
     else:
       display.cancelRead()
 
+    # Before the IPC commands, which may replace the program.
+    if status != nil:
+      if statusReadable:
+        status.read()
+      status.fireTimer()
+
     if ipcReadable:
       ipcSocket.serveClient(nimdow)
+
+    # After the IPC commands: one of them may have reloaded it already.
+    if configWatch.changed(configloader.loadedText):
+      nimdow.runIpcAction(wmcReloadConfig, "")
 
     # Always processed (not only when readable): sd-bus may have queued
     # messages or timeouts, and due refetches run here. Never blocks.
@@ -258,6 +301,7 @@ when isMainModule:
 
   # From here on a crash restarts nimdow-wl: without it the session is unusable.
   armRestart()
+  nimdow.syncStatusProgram()
   try:
     nimdow.runEventLoop(ipcSocket, quitFd)
   except Exception:

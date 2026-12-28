@@ -1,5 +1,5 @@
 import
-  std/tables,
+  std/[tables, times],
   types,
   outputs,
   windows,
@@ -8,6 +8,7 @@ import
   clientlist,
   monitor,
   area,
+  glide,
   ../bar/statusbar,
   ../tray/traymenu,
   ../tray/tray,
@@ -66,11 +67,18 @@ proc timerTimeoutMs*(this: WindowManager): int =
   let repeat = this.repeatTimeoutMs()
   if repeat >= 0 and (result < 0 or repeat < result):
     result = repeat
+  if this.gliding:
+    let frame = max(0, (this.glideDue - getMonoTime()).inMilliseconds.int)
+    if result < 0 or frame < result:
+      result = frame
 
 proc fireTimers*(this: WindowManager) =
   ## Starts a manage sequence when a timer is due.
   let menuDue = this.menu != nil and this.menu.checkTimers()
-  if this.repeatHeldKey() or menuDue:
+  let glideDue = this.gliding and getMonoTime() >= this.glideDue
+  if glideDue:
+    this.gliding = false # Until the render sequence says otherwise.
+  if this.repeatHeldKey() or menuDue or glideDue:
     this.markDirty()
 
 # ---------------------------------------------------------------------------
@@ -83,12 +91,38 @@ proc currentClient(this: WindowManager): Client =
     result = this.selectedMonitor.taggedClients.currClient
 
 proc flushVisibility(client: Client) =
-  if client.isVisible != client.sentVisible:
-    if client.isVisible:
+  let shown = client.isVisible and not client.offscreen
+  if shown != client.sentVisible:
+    if shown:
       river_window_v1_show(client.window)
     else:
       river_window_v1_hide(client.window)
-    client.sentVisible = client.isVisible
+    client.sentVisible = shown
+
+proc flushClip(client: Client, monitor: Monitor, scrolled: bool) =
+  ## Cuts off what sticks out of the monitor in a scrolling layout: it would be
+  ## visible on the monitor next to it.
+  var clip: tuple[x, y, width, height: int]
+  if scrolled and not client.isFullscreen:
+    let
+      usable = monitor.usableArea()
+      border = client.borderWidth.int
+      # (The window may be larger than it was asked to be.)
+      width = max(client.width.int, client.reportedWidth) + border * 2
+      left = client.drawn.x
+    if not monitor.isInView(left, width):
+      # Still on its way in. A box beside the window, as an empty one is no clip.
+      clip = (-100_000, 0, 1, 1)
+    elif left < usable.x or left + width > usable.x + usable.width.int:
+      # Relative to the content, inside of the border.
+      clip = (
+        usable.x - left - border, monitor.area.y - client.drawn.y - border,
+        usable.width.int, monitor.area.height.int
+      )
+  if clip != client.sentClip:
+    river_window_v1_set_clip_box(
+      client.window, clip.x.int32, clip.y.int32, clip.width.int32, clip.height.int32)
+    client.sentClip = clip
 
 proc applyManageState(this: WindowManager) =
   ## Sends window management state (and show/hide) to River.
@@ -356,6 +390,13 @@ proc applyRenderState(this: WindowManager) =
     if seat.layerFocus == lfExclusive:
       focusedClient = nil
 
+  # A window or column that follows the pointer must not lag behind it.
+  var dragging = false
+  for seat in this.seats:
+    if seat.op != prNone:
+      dragging = true
+  let now = getMonoTime()
+
   let trayOn = this.trayMonitor()
   for monitor in this.monitors.values():
     let settings = monitor.windowSettings
@@ -371,10 +412,22 @@ proc applyRenderState(this: WindowManager) =
       )
     for client in monitor.clients.items:
       if not client.isVisible:
+        client.wasDrawn = false
         continue
       if client.needsCenter and client.isFloating:
         if client.centerOnMonitor(monitor):
           this.markDirty()
+      let scrolled = monitor.scrollLayout != nil and client.isOnStrip
+      if client.glide(now,
+          if scrolled and not dragging: monitor.monitorSettings.layoutSettings.animationDuration
+          else: 0):
+        this.gliding = true
+        this.glideDue = now + initDuration(milliseconds = FrameMs)
+      client.offscreen = scrolled and not client.isFullscreen and
+        not monitor.isInView(client.drawn.x, client.totalWidth) and
+        not monitor.isInView(client.x, client.totalWidth)
+      client.flushVisibility()
+      client.flushClip(monitor, scrolled)
       let color =
         if client == focusedClient: settings.borderColorFocused
         else: settings.borderColorUnfocused
@@ -383,13 +436,13 @@ proc applyRenderState(this: WindowManager) =
       # border; River positions the window content.
       if client.isFullscreen:
         client.sentPosition = false
-      elif not client.sentPosition or client.sentX != client.x + bw.int or
-           client.sentY != client.y + bw.int:
+      elif not client.sentPosition or client.sentX != client.drawn.x + bw.int or
+           client.sentY != client.drawn.y + bw.int:
         river_node_v1_set_position(
-          client.node, (client.x + bw).int32, (client.y + bw).int32
+          client.node, (client.drawn.x + bw).int32, (client.drawn.y + bw).int32
         )
-        client.sentX = client.x + bw.int
-        client.sentY = client.y + bw.int
+        client.sentX = client.drawn.x + bw.int
+        client.sentY = client.drawn.y + bw.int
         client.sentPosition = true
       if not client.sentBorders or client.sentBorderWidth != bw or
          client.sentBorderColor != color:

@@ -8,10 +8,12 @@ import
   strutils,
   tables,
   config/configloader,
+  config/defaultkeys,
   config/keys,
   sys/logger,
   wm/clientlist,
-  wm/commands
+  wm/commands,
+  wm/tags
 
 proc noop(keyCombo: KeyCombo) = discard
 
@@ -21,8 +23,48 @@ proc configWithActions(): Config =
     result.configureAction(action, noop)
 
 proc loaded(toml: string): Config =
+  ## Without the default key bindings, unless there is a [keys] table.
   result = configWithActions()
+  var table = parseConfig(toml)
+  if not table.hasKey("controls") and not table.hasKey("keys"):
+    table["controls"] = newTTable()
+  result.load(table)
+
+proc allActions(): Config =
+  result = newConfig()
+  for command in WMCommand:
+    result.configureAction($command, noop)
+
+proc keysConfig(toml: string): Config =
+  ## With every action.
+  result = allActions()
   result.load(parseConfig(toml))
+
+proc problemsOf(toml: string): seq[string] =
+  collectProblems:
+    discard keysConfig(toml)
+
+proc combo(config: Config, modifiers, key: string): string =
+  ## What the key runs: a control with its argument, or a command. "" if nothing.
+  var mask = 0'u32
+  for name in modifiers.splitWhitespace:
+    mask = mask or ModifierTable[name]
+  for combo, binding in config.bindings.pairs:
+    if combo.key.toKeysym == key.toKeysym and combo.modifiers == mask:
+      return (binding.name & " " & binding.argument).strip()
+
+proc uncommented(text: string): string =
+  ## config.default.toml with the commented defaults (`#name = value`) in effect.
+  var inInput = false
+  for line in text.splitLines:
+    let content = line.strip()
+    if content.startsWith("[input"): inInput = true
+    if content.startsWith('#') and content.len > 1 and not inInput and
+        content[1] in Letters + {'"', ' ', ']'} and
+        (content[1] != ' ' or content.startsWith("#  \"")):
+      result.add content[1 .. ^1] & "\n"
+    else:
+      result.add line & "\n"
 
 describe "Config key bindings":
 
@@ -90,11 +132,167 @@ describe "Config key bindings":
     assert config.defaultMonitorSettings.barSettings.height == 20
     assert config.defaultMonitorSettings.barSettings.transparency == 255
 
+describe "[keys] table":
+
+  it "applies the defaults, and changes them":
+    let config = keysConfig """
+    [keys]
+    "super+q" = "destroySelectedWindow"
+    "super+shift+q" = "none"
+    "super+z" = { run = "kitty", description = "Terminal" }
+    """
+    assert config.combo("super", "q") == "destroyselectedwindow"
+    assert config.combo("super shift", "q") == ""
+    assert config.combo("super", "z") == "kitty"
+    assert config.combo("super", "j") == "focusnext"
+    assert config.combo("super shift", "7") == "movewindowtotag"
+
+  it "has no defaults next to a [controls] table, which is a complete list":
+    let config = keysConfig """
+    [controls.focusNext]
+    keys = [ "n" ]
+    modifiers = [ "super" ]
+    [[startProcess]]
+    command = "old"
+    keys = [ "t" ]
+    modifiers = [ "super" ]
+    [keys]
+    "super+t" = { run = "new" }
+    """
+    assert config.keyComboTable.len == 2
+    assert config.combo("super", "n") == "focusnext" and config.combo("super", "t") == "new"
+
+  it "replaces defaults and older tables without a warning, but reports duplicates":
+    assert problemsOf("""
+    [keys]
+    "super+j" = "focusPrevious"
+    "super+k" = "none"
+    """).len == 0
+    assert problemsOf("""
+    [keys]
+    "super+j" = "focusPrevious"
+    "Super+J" = "focusNext"
+    """).len == 1
+
+  it "passes an argument to the control":
+    var got: seq[string]
+    let config = allActions()
+    config.configureAction($wmcGoToTag, proc(combo: KeyCombo) = got.add combo.key)
+    config.load(parseConfig """
+    [keys]
+    "alt+1..3" = "goToTag"
+    "super+F1" = "go-to-tag 8"
+    """)
+    for (modifier, key) in [("alt", "2"), ("super", "F1")]:
+      let combo = (key, ModifierTable[modifier])
+      config.keyComboTable[combo](combo)
+    assert got == @["2", "8"]
+    assert config.combo("alt", "4") == ""
+
+  it "reads the options":
+    let config = keysConfig """
+    [keys]
+    "XF86AudioMute" = { run = "mute", whileLocked = true, repeat = true }
+    "super+n" = { control = "focusNext", repeat = true }
+    "super+l" = { control = "increaseMasterWidth", repeat = false }
+    "super+m" = "increaseMasterWidth"
+    """
+    assert config.whileLockedCombos == [("XF86AudioMute", 0'u32)].toHashSet
+    let super = ModifierTable["super"]
+    assert config.bindings[("XF86AudioMute", 0'u32)].repeat
+    assert config.bindings[("n", super)].repeat and config.bindings[("m", super)].repeat
+    for combo, binding in config.bindings.pairs:
+      if combo == ("l", super):
+        assert not binding.repeat
+
+  it "takes punctuation, the plus key and common names":
+    let config = keysConfig """
+    [keys]
+    "super + /" = "focusNext"
+    "super++" = "focusPrevious"
+    "ctrl+Enter" = "rotateClients"
+    "+" = "toggleFloating"
+    """
+    assert config.combo("super", "slash") == "focusnext"
+    assert config.combo("super", "plus") == "focusprevious"
+    assert config.combo("control", "Return") == "rotateclients"
+    assert config.combo("", "plus") == "togglefloating"
+
+  it "explains what is wrong and keeps the rest":
+    for (entry, expected) in {
+      "\"supr+x\" = \"none\"": "supr", "\"super+foo\" = \"none\"": "foo",
+      "\"super+t\" = \"focusnxt\"": "focusNext", "\"super+t\" = \"kitty\"": "run =",
+      "\"super+t\" = \"goToTag\"": "goToTag 1", "\"super+t\" = \"goToTag 10\"": "goToTag 1",
+      "\"super+t\" = \"focusNext 1\"": "no argument", "\"super+t\" = 5": "must be",
+      "\"super+t\" = {}": "needs run", "\"super+t\" = { run = 1 }": "string",
+      "\"super+t\" = { run = \"a\", repat = true }": "repeat", "\"\" = \"none\"": "key"
+    }:
+      let found = problemsOf("[keys]\n" & entry & "\n\"super+y\" = \"focusNext\"")
+      assert found.len == 1 and expected in found[0], entry & " -> " & $found
+    assert keysConfig("[keys]\n\"x+y\" = 1\n\"super+y\" = \"focusNext\"").combo("super", "y") == "focusnext"
+
+  it "is listed completely in config.default.toml":
+    var listed: seq[string]
+    for line in embeddedDefaultConfig.splitLines:
+      if line.startsWith("#\""):
+        listed.add line[1 .. ^1]
+    var builtIn: seq[string]
+    for (keys, control) in builtInKeys:
+      builtIn.add "\"" & keys & "\" = \"" & control & "\""
+    assert listed == builtIn
+
+describe "Scrolling layout config":
+
+  it "reads the layout of tags and the settings":
+    let config = keysConfig """
+    [settings]
+    columnWidthPresets = [ 25, 100 ]
+    centerFocusedColumn = true
+    animationDuration = 0
+    [monitors.default.tags]
+    all.columnWidthPercentage = 60
+    3.layout = "Scrolling"
+    """
+    let settings = config.defaultMonitorSettings
+    assert settings.layoutSettings.columnWidthPresets == @[25, 100]
+    assert settings.layoutSettings.centerFocusedColumn and settings.layoutSettings.animationDuration == 0
+    assert settings.tagSettings[3].layout == lkScrolling and settings.tagSettings[2].layout == lkMaster
+    assert settings.tagSettings[2].columnWidthPercentage == 60
+
+  it "reports bad values and keeps the defaults":
+    for toml in ["[settings]\ncolumnWidthPresets = [ 5 ]", "[settings]\ncolumnWidthPresets = 50",
+        "[settings]\ncolumnWidthPresets = [ \"a\" ]", "[monitors.default.tags]\n1.layout = \"tabs\""]:
+      assert problemsOf(toml).len == 1, toml
+      let settings = keysConfig(toml).defaultMonitorSettings
+      assert settings.layoutSettings.columnWidthPresets == @[33, 50, 67]
+      assert settings.tagSettings[1].layout == lkMaster
+
+describe "Unknown names":
+
+  it "are reported in every section, with a suggestion":
+    for (toml, expected) in {
+      "[setings]": "settings", "[settings]\ngapsize = 1": "gapSize",
+      "[input]\n[input.mose]": "mouse", "[monitors.1.tag]": "tags",
+      "[monitors.default.tags]\nall.masters = 1": "masters",
+      "[controls.focusNxt]\nkeys = [\"a\"]": "focusNext",
+      "[[startProcess]]\ncommand = \"a\"\nkey = [\"a\"]\nclickRegion = 1": "keys"
+    }:
+      let found = problemsOf(toml)
+      assert found.len == 1 and expected in found[0], toml & " -> " & $found
+
+  it "do not include a setting of config.default.toml":
+    assert problemsOf(uncommented(embeddedDefaultConfig)).len == 0
+    var missing: seq[string]
+    for setting in knownSettings:
+      if setting & " = " notin embeddedDefaultConfig: missing.add setting
+    assert missing.len == 0, $missing
+
 describe "Config loading":
 
   it "has the built-in defaults of config.default.toml":
     let text = readFile(currentSourcePath().parentDir / ".." / ".." / ".." / "config.default.toml")
-    let fromFile = loaded(text)
+    let fromFile = loaded(uncommented(text))
+    assert fromFile.defaultMonitorSettings.barSettings.fonts.len == 2
     let builtIn = loaded ""
     assert fromFile.windowSettings == builtIn.windowSettings
     assert fromFile.scratchpadSettings == builtIn.scratchpadSettings
@@ -171,7 +369,7 @@ describe "Config loading":
     defer: configLoc = saved
     configLoc = path
     let table = loadConfigFile()
-    assert table.hasKey("controls")
+    assert table.hasKey("keys")
     assert table.hasKey("settings")
     var raised = false
     try:
@@ -184,7 +382,7 @@ describe "Config loading":
     let saved = configLoc
     defer: configLoc = saved
     configLoc = getTempDir() / "nimdow-wl-test-does-not-exist.toml"
-    assert loadConfigFile().hasKey("controls")
+    assert loadConfigFile().hasKey("keys")
 
   it "binds keys from the embedded default config":
     let config = newConfig()
@@ -694,6 +892,25 @@ describe "Input settings":
     config.load(parseConfig(""))
     assert config.input.touchpad.tap.isNone
 
+describe "Status command config":
+
+  it "is not set by default, so --status scripts are not replaced":
+    assert loaded("").statusCommand == ""
+
+  it "reads the command and reports unknown keys":
+    var config: Config
+    let problems = collectProblems:
+      config = loaded """
+      [status]
+      command = "i3status"
+      comand = "x"
+      """
+    assert config.statusCommand == "i3status"
+    assert problems.anyIt("comand" in it)
+
+  it "shows a clock with the embedded default config":
+    assert loaded(embeddedDefaultConfig).statusCommand.len > 0
+
 describe "Screen lock config":
 
   it "defaults lockCommand and reads it from [settings]":
@@ -738,18 +955,28 @@ describe "Screen lock config":
 
 describe "Desktop package config":
 
+  it "shows every option of config.default.toml":
+    # Users get a copy of this file, and find out from it what can be set.
+    let text = readFile(currentSourcePath().parentDir / ".." / ".." / ".." / "packaging" / "desktop" / "config.toml")
+    var missing: seq[string]
+    for line in embeddedDefaultConfig.splitLines:
+      let content = line.strip(chars = {'#', ' '})
+      var name = content.split(" = ")[0]
+      if not name.startsWith('"'):
+        name = name.split('.')[^1] # Tag settings: for any tag.
+      if " = " in content and ' ' notin name and name != "\"super+p\"" and name & " = " notin text:
+        missing.add name
+    assert missing.len == 0, $missing
+
   it "parses and wires the desktop programs":
     let text = readFile(currentSourcePath().parentDir / ".." / ".." / ".." / "packaging" / "desktop" / "config.toml")
     let table = parseConfig(text)
     let config = newConfig()
     for command in WMCommand:
       config.configureAction($command, noop)
-    config.load(table)
-    # Every control resolved to an action (none was skipped as unknown or invalid).
-    var expected = 0
-    for name, control in table["controls"].tableVal.pairs:
-      expected += control["keys"].arrayVal.len
-    assert config.keyComboTable.len >= expected
+    assert (collectProblems config.load(table)).len == 0
+    assert config.combo("super", "q") == "destroyselectedwindow"
+    assert config.combo("super", "Return") == "kitty" and config.combo("super", "j") == "focusnext"
     for region in [1, 2, 4, 7]:
       assert config.regionClickActionTable.hasKey(region), $region
     assert config.input.touchpad.tap == some(true)

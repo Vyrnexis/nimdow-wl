@@ -5,6 +5,7 @@
 - [Config file](#config-file)
 - [Settings](#settings)
 - [Key bindings and programs](#key-bindings-and-programs)
+- [Status text](#status-text)
 - [Monitors and tags](#monitors-and-tags)
 - [App rules](#app-rules)
 - [Input devices](#input-devices)
@@ -12,7 +13,8 @@
 - [Key bindings overlay](#key-bindings-overlay)
 - [Other programs](#other-programs)
 
-`config.default.toml` (installed to `/usr/share/nimdow-wl/`) is a complete file with comments to copy from.
+The config you get at the first start lists every option: lines starting with `#` show the defaults. After an update,
+look for new ones in `/usr/share/nimdow-wl/config.default.toml`, or below.
 
 ## Config file
 
@@ -25,11 +27,14 @@ nimdow-wl uses the first of these:
 
 If your own file (2) does not exist yet, 3 or 4 is copied there at startup. An existing file is never overwritten.
 
-**Reloading.** Super+Shift+R or `nimdow-wl --reload-config` applies a changed file; it is not watched. A file with a
-syntax error, or without any key binding, is not applied and the running config stays. Master counts and widths you
-changed with keys are kept, unless their configured value changed.
+Only what differs from the defaults has to be in effect: remove the `#` of a line to change it.
 
-**Mistakes.** Problems are listed in a panel after a start or reload. Escape or a click closes it. A value of the wrong
+**Reloading.** On Linux a saved file is applied at once. Super+Shift+R or `nimdow-wl --reload-config` does it by hand. A
+file with a syntax error, or without any key binding, is not applied and the running config stays. Master counts and
+widths you changed with keys are kept, unless their configured value changed.
+
+**Mistakes.** Problems, such as names nimdow-wl does not know, are listed in a panel after a start or reload. Escape or
+a click closes it. `nimdow-wl --check-config [FILE]` prints them without applying anything. A value of the wrong
 type or out of range is ignored in favour of the default, a number that is too high is lowered to the limit, and the rest
 of the file still applies. With `--config FILE`, a missing or broken file is an error and nimdow-wl exits.
 
@@ -50,6 +55,9 @@ All of these go into the `[settings]` table. Sizes are in logical pixels. Colour
 | `resizeStep` | `10` | Pixels per step of `increaseMasterWidth` and `decreaseMasterWidth` |
 | `floatingWidth`, `floatingHeight` | `50` | Size of a tiled window made floating, in percent of the usable area (10 to 100) |
 | `floatingStep` | `40` | Pixels per step when moving or resizing a floating window with keys |
+| `columnWidthPresets` | `[ 33, 50, 67 ]` | [Scrolling layout](scrolling.md): widths in percent for `cycleColumnWidth` |
+| `centerFocusedColumn` | `false` | Scrolling layout: keep the focused column in the middle |
+| `animationDuration` | `150` | Scrolling layout: milliseconds a movement takes, `0` for none |
 | `scratchpadWidth`, `scratchpadHeight` | `500`, `300` | Size of a window from the scratchpad |
 
 **Focus and mouse**
@@ -74,6 +82,12 @@ All of these go into the `[settings]` table. Sizes are in logical pixels. Colour
 | `barShowIndicator` | `false` | Marks tags that have windows |
 | `barTagPadding` | `8` | Space on each side of a tag's label |
 | `windowTitlePosition` | `"center"` | `"center"` or `"left"` |
+| `barPosition` | `"top"` | `"top"` or `"bottom"`, see [Bar layout](#bar-layout) |
+| `barMenuCommand` | none | Command of a button at the bar's left |
+| `barMenuIcon`, `barMenuLabel` | none, `"Menu"` | PNG icon of that button, or its text without an icon |
+| `barWindowList` | `false` | Windows of the viewed tags as buttons instead of the title |
+| `barWindowButtonWidth` | `180` | Largest width of such a button, 40 to 1000 |
+| `barButtonColor`, `barActiveColor` | none | Rounded backgrounds of the buttons, and of the viewed tags and the focused window's button |
 
 **Tray**
 
@@ -97,37 +111,64 @@ All of these go into the `[settings]` table. Sizes are in logical pixels. Colour
 
 ## Key bindings and programs
 
-A `[controls.NAME]` table binds a control of nimdow-wl. [Controls](controls.md) lists them all.
+The `[keys]` table says what a key does. nimdow-wl has [default bindings](controls.md), so only list what you add or
+change:
+
+```toml
+[keys]
+"super+q" = "destroySelectedWindow"          # a control
+"super+F1" = "goToTag 1"                     # a control with an argument
+"alt+1..9" = "goToTag"                       # nine keys at once, each for its own tag
+"super+shift+q" = "none"                     # turns a default off
+"super+Return" = { run = "kitty", description = "Terminal" }     # a program
+"XF86AudioRaiseVolume" = { run = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+", repeat = true, whileLocked = true }
+```
+
+The key comes last, after any of the modifiers `super`, `shift`, `ctrl` and `alt` (also `mod3` and `mod5`). Keys have
+their xkb names, as shown by `wev`; punctuation can be written as it is (`"super+/"`). Case does not matter, and Shift is
+always written out: `"super+shift+1"`, not `"super+!"`.
+
+A control is one of those in [Controls](controls.md). To set its `repeat`, write
+`{ control = "focusNext", repeat = true }`. A program is run with `sh -c` and can have:
+
+| Key | Meaning |
+| --- | --- |
+| `run` | The command |
+| `description` | Shown in the key bindings overlay instead of the command |
+| `repeat` | Run again and again while the key is held, at the keyboard's repeat rate. For controls it is on by default for the master width, `focusLeft`, `focusRight` and for moving and resizing floating windows. |
+| `whileLocked` | Also works while the session is locked |
+
+An entry with many options can also be a table of its own:
+
+```toml
+[keys."XF86AudioMute"]
+run = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+description = "Mute"
+whileLocked = true
+```
+
+### The older tables
+
+Configs from before `[keys]` keep working. They bind controls with `[controls.NAME]` and programs with `[[startProcess]]`:
 
 ```toml
 [controls.toggleFullscreen]
 keys = [ "f" ]
 modifiers = [ "super" ]
-```
 
-A `[[startProcess]]` entry runs a command with `sh -c`:
-
-```toml
 [[startProcess]]
-command = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
-description = "Volume up"
-keys = [ "XF86AudioRaiseVolume" ]
-modifiers = []
-whileLocked = true
-repeat = true
+command = "kitty"
+keys = [ "Return" ]
+modifiers = [ "super" ]
 ```
 
-| Key | For | Meaning |
-| --- | --- | --- |
-| `keys` | both | One or more xkb key names, as shown by `wev`. Case does not matter. |
-| `modifiers` | both | `super` (or `mod4`), `alt` (`mod1`), `shift`, `control`, `mod3`, `mod5`; `[]` for none |
-| `repeat` | both | Run again and again while the key is held, at the keyboard's repeat rate. On by default for the master width and for moving and resizing floating windows. |
-| `description` | program | Shown in the key bindings overlay instead of the command |
-| `whileLocked` | program | Also works while the session is locked |
-| `clickRegion` | program | Runs on a click on the bar instead of a key, see [Click regions](status-bar.md#click-regions) |
+`[[startProcess]]` takes the options above too, and is still how [click regions](status-bar.md#click-regions) are set.
 
-**Autostart.** The commands in `[autostart]` run once when nimdow-wl starts, and are ended when you log out. Desktop files in
-`~/.config/autostart` are run too, see [Starting a session](installation.md#starting-a-session).
+**A `[controls]` table is a complete list: with one, there are no default bindings.** To move to the short form, delete
+all `[controls]` tables and put the keys you had changed into `[keys]`. If both bind the same key, `[keys]` wins.
+
+**Autostart.** The commands in `[autostart]` run once when nimdow-wl starts, and are ended when you log out. Desktop
+files in `~/.config/autostart` are run too, see [Starting a session](installation.md#starting-a-session).
 
 ```toml
 [autostart]
@@ -137,9 +178,20 @@ exec = [
 ]
 ```
 
+## Status text
+
+The lines printed by this command are shown on the right of the bar:
+
+```toml
+[status]
+command = "while date '+%a %d %b  %H:%M '; do sleep 5; done"
+```
+
+Status programs for i3bar and swaybar work too, see [Status text](status-bar.md#status-text).
+
 ## Monitors and tags
 
-Each monitor has nine tags. Their labels and layout are set for all monitors, for one by its position (1 is the first from
+Each monitor has nine tags (fewer if built with `-d:tagCount=N`). Their labels and layout are set for all monitors, for one by its position (1 is the first from
 the left), or for one by the name of its output:
 
 ```toml
@@ -160,6 +212,8 @@ all.numMasterWindows = 2
 | `displayString` | the number | Label on the bar |
 | `numMasterWindows` | `1` | Windows in the master area |
 | `defaultMasterWidthPercentage` | `50` | Width of the master area (10 to 90) |
+| `layout` | `"master"` | `"master"` or `"scrolling"`, see [Scrolling layout](scrolling.md) |
+| `columnWidthPercentage` | `50` | Width of new columns in the scrolling layout (10 to 100) |
 
 `all` stands for every tag of the monitor. A monitor starts from `default` and adds its own settings; settings by name
 win over those by position. `nimdow-wl --dumpState | jq '.monitors[].name'` prints the names.
@@ -227,7 +281,7 @@ compiled with xkbcommon and sent to every keyboard; if River rejects it, the log
 
 When settings apply:
 
-- at startup, when a device appears, and on config reload (Super+Shift+R);
+- at startup, when a device appears, and on config reload;
 - only to devices that report support for the setting;
 - removing a key from the config does not undo it until River restarts.
 
@@ -240,7 +294,7 @@ The `lockSession` control (default Super+Escape) runs `lockCommand` from `[setti
 `swaylock -f -c 282828`).
 
 While River reports the session as locked (`ext-session-lock`), nimdow-wl disables all key and pointer bindings, so
-window controls do nothing behind the lock screen. A `[[startProcess]]` entry with `whileLocked = true` stays active,
+window controls do nothing behind the lock screen. A program with `whileLocked = true` stays active,
 e.g. for the volume and brightness keys (the desktop package does this). `nimdow-wl --dumpState` shows `locked`.
 
 The desktop package also autostarts swayidle: lock after 10 minutes, suspend after 15, lock before sleep.
@@ -268,7 +322,7 @@ Super+/ (the `toggleHotkeyOverlay` control) lists all key bindings of the loaded
 output, in sections: Windows, Floating, Tags, Layout, Monitors, Scratchpad, Launch, Media & hardware, Session.
 
 - Close it with Escape, a click on it or Super+/ again. Locking the session also closes it.
-- A `[[startProcess]]` entry can have a `description = "Terminal"`, which the list shows instead of the command.
+- A program can have a `description = "Terminal"`, which the list shows instead of the command.
 - With `hotkeyOverlayAtStartup = true` in `[settings]` the list opens when nimdow-wl starts. The desktop package
   sets it, so a new install shows its keys at first login.
 - It uses the bar's fonts and colours (`barBackgroundColor`, `barForegroundColor`, `barSelectionColor`,

@@ -39,6 +39,11 @@ Super+Shift+3 moves the focused window there. Super+W goes back to the tag you c
 Tags can do a little more. A window may be on several tags (Super+Ctrl+Shift+3 adds or removes one), and you can look at
 several tags at once (Super+Ctrl+3).
 
+## Or let them scroll
+
+Super+T gives the tag you are on another layout: windows in columns next to each other, that keep their size and scroll
+in and out of view as you move. See [Scrolling layout](scrolling.md).
+
 ## Floating windows
 
 Super+Space takes a window out of the layout, and puts it back. Dialogs float by themselves.
@@ -62,17 +67,15 @@ borderColorFocused = "#ff8000"
 focusFollowsMouse = true
 ```
 
-Then press Super+Shift+R. If there is a mistake in the file, a panel says what is wrong. A file that cannot be read
-at all is not applied, so you do not lose your key bindings.
+Save the file, and the change is there (on FreeBSD press Super+Shift+R). If there is a mistake in the file, a panel says
+what is wrong. A file that cannot be read at all is not applied, so you do not lose your key bindings.
 
-To bind a key to a program, add:
+To bind a key to a program, add it to the `[keys]` table. The same table changes what the other keys do:
 
 ```toml
-[[startProcess]]
-command = "thunar"
-description = "File manager"
-keys = [ "e" ]
-modifiers = [ "super" ]
+[keys]
+"super+e" = { run = "thunar", description = "File manager" }
+"super+q" = "destroySelectedWindow"
 ```
 
 To start a program at login, add it to the list in `[autostart]`:
@@ -88,5 +91,5 @@ exec = [
 
 - [Configuration](configuration.md) for all settings, monitors and app rules
 - [Controls](controls.md) for everything a key can do
-- [Status bar and tray](status-bar.md) to put a clock or system info in the bar
+- [Status bar and tray](status-bar.md) to change what the bar shows
 - [Troubleshooting](troubleshooting.md) if something does not work

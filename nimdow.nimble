@@ -1,5 +1,5 @@
 # Package
-version = "0.8.0"
+version = "0.9.0"
 author = "Vyrnexis, avahe-kellenberger (original nimdow)"
 description = "A tiling window manager for the River Wayland compositor, written in Nim"
 license = "GPL v2"
@@ -33,7 +33,11 @@ task release, "Build for release":
   exec "nim c -o:bin/nimdow-wl -d:release src/nimdow.nim"
 
 task test, "Run the unit tests (nimtest)":
-  exec "nimtest"
+  # nimtest 0.1.2 exits with 0 if a test failed with an exception other than a Defect.
+  let (output, exitCode) = gorgeEx("nimtest 2>&1")
+  echo output
+  if exitCode != 0 or "[Failed]: " in output:
+    quit "Unit tests failed", 1
 
 task lint, "Lint all *.nim files (not the generated protocol bindings)":
   exec "find src tests tools -name '*.nim' -not -path '*/protocols/*' -print0 | " &

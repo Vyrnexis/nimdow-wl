@@ -68,9 +68,23 @@ proc info(command: WMCommand): tuple[section: Section, label: string] =
   of wmcToggleWindowTag: (secTags, "Add or remove window on tag")
   of wmcIncreaseMasterCount: (secLayout, "More master windows")
   of wmcDecreaseMasterCount: (secLayout, "Fewer master windows")
-  of wmcIncreaseMasterWidth: (secLayout, "Widen master area")
-  of wmcDecreaseMasterWidth: (secLayout, "Narrow master area")
+  of wmcIncreaseMasterWidth: (secLayout, "Widen master area or column")
+  of wmcDecreaseMasterWidth: (secLayout, "Narrow master area or column")
   of wmcRotateClients: (secLayout, "Rotate windows")
+  of wmcToggleLayout: (secLayout, "Switch between master and scrolling layout")
+  of wmcFocusLeft: (secWindows, "Focus window on the left")
+  of wmcFocusRight: (secWindows, "Focus window on the right")
+  of wmcFocusUp: (secWindows, "Focus window above")
+  of wmcFocusDown: (secWindows, "Focus window below")
+  of wmcMoveWindowLeft: (secWindows, "Move window left")
+  of wmcMoveWindowRight: (secWindows, "Move window right")
+  of wmcMoveWindowUp: (secWindows, "Move window up")
+  of wmcMoveWindowDown: (secWindows, "Move window down")
+  of wmcStackWindowLeft: (secLayout, "Join or leave column to the left")
+  of wmcStackWindowRight: (secLayout, "Join or leave column to the right")
+  of wmcCycleColumnWidth: (secLayout, "Next column width")
+  of wmcToggleColumnFullWidth: (secLayout, "Toggle full column width")
+  of wmcCenterColumn: (secLayout, "Center column")
   of wmcToggleStatusBar: (secLayout, "Toggle status bar")
   of wmcFocusPreviousMonitor: (secMonitors, "Focus previous monitor")
   of wmcFocusNextMonitor: (secMonitors, "Focus next monitor")
@@ -166,6 +180,8 @@ proc overlayContent(config: Config): seq[OverlaySection] =
       if command.isNone:
         continue
       (section, label) = info(command.get)
+      if entry.binding.argument.len > 0:
+        label.add " " & entry.binding.argument
     rows[section].add OverlayRow(label: label, keys: keysText(entry.modifiers, entry.keys))
   for section in Section:
     if rows[section].len > 0:

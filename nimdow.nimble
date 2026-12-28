@@ -1,5 +1,5 @@
 # Package
-version = "0.11.1"
+version = "0.12.0"
 author = "Vyrnexis, avahe-kellenberger (original nimdow)"
 description = "A tiling window manager for the River Wayland compositor, written in Nim"
 license = "GPL v2"

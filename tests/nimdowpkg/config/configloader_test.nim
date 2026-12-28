@@ -661,6 +661,25 @@ describe "Input settings":
     config.load(parseConfig(""))
     assert config.input.touchpad.tap.isNone
 
+describe "Status command config":
+
+  it "is not set by default, so --status scripts are not replaced":
+    assert loaded("").statusCommand == ""
+
+  it "reads the command and reports unknown keys":
+    var config: Config
+    let problems = collectProblems:
+      config = loaded """
+      [status]
+      command = "i3status"
+      comand = "x"
+      """
+    assert config.statusCommand == "i3status"
+    assert problems.anyIt("comand" in it)
+
+  it "shows a clock with the embedded default config":
+    assert loaded(embeddedDefaultConfig).statusCommand.len > 0
+
 describe "Screen lock config":
 
   it "defaults lockCommand and reads it from [settings]":

@@ -22,7 +22,7 @@ import
 
 export wlclient
 export types.WindowManager, types.markDirty
-export outputs.setStatus, outputs.startTray
+export outputs.setStatus, outputs.syncStatusProgram, outputs.startTray
 export actions.applyConfig, actions.reloadConfig, actions.mapConfigActions, actions.runIpcAction,
   actions.destroySelectedWindow
 export debug.stateJson

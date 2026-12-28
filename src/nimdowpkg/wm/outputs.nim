@@ -11,7 +11,7 @@ import
   ../config/configloader,
   ../wl/client as wlclient,
   ../wl/protocols/[river_window_management_v1, river_xkb_bindings_v1, river_layer_shell_v1],
-  ../sys/logger,
+  ../sys/[logger, statusprogram],
   listutils
 
 const
@@ -78,6 +78,23 @@ proc setStatus*(this: WindowManager, status: string): bool =
   this.status = status
   this.applyStatus()
   return true
+
+proc syncStatusProgram*(this: WindowManager) =
+  ## Starts, replaces or stops the [status] command after a config (re)load.
+  ## An unchanged one keeps running.
+  let command = this.config.statusCommand
+  if this.statusProgram != nil:
+    if this.statusProgram.command == command and this.statusProgram.fd >= 0:
+      return
+    this.statusProgram.stop()
+    this.statusProgram = nil
+    if command.len == 0 and this.setStatus(""):
+      this.markDirty()
+  if command.len > 0:
+    this.statusProgram = newStatusProgram(command, proc(text: string) =
+      if this.setStatus(text):
+        this.markDirty()
+    )
 
 # ---------------------------------------------------------------------------
 # Outputs

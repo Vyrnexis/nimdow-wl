@@ -82,6 +82,7 @@ proc stateJson*(this: WindowManager): string =
   let state = %*{
     "locked": this.locked,
     "overlayVisible": this.overlayOpen,
+    "status": this.status,
     "configProblems": this.configProblems,
     "input": inputconfig.dumpJson(),
     "menu": (if this.menu != nil: this.menu.dumpJson(this.tray) else: %*{"open": false}),

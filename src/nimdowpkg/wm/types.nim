@@ -8,6 +8,7 @@ import
   ../tray/traymenu,
   ../tray/tray,
   ../config/configloader,
+  ../sys/statusprogram,
   ../wl/client as wlclient,
   ../wl/protocols/[river_window_management_v1, river_xkb_bindings_v1, river_layer_shell_v1]
 
@@ -122,6 +123,8 @@ type
     menuTagSig*: seq[int]
     ## The status as set with `setStatus` (may contain per monitor statuses).
     status*: string
+    ## The [status] command; nil without one.
+    statusProgram*: StatusProgram
     ## Key combos pressed since the last manage sequence.
     pressedCombos*: seq[KeyCombo]
     ## The combo repeating while its key is held, and when it runs next.

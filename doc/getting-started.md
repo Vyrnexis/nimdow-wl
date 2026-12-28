@@ -88,5 +88,5 @@ exec = [
 
 - [Configuration](configuration.md) for all settings, monitors and app rules
 - [Controls](controls.md) for everything a key can do
-- [Status bar and tray](status-bar.md) to put a clock or system info in the bar
+- [Status bar and tray](status-bar.md) to change what the bar shows
 - [Troubleshooting](troubleshooting.md) if something does not work

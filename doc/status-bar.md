@@ -7,34 +7,73 @@ the right. It is rendered at the output's (fractional) scale.
 
 ## Status text
 
-nimdow-wl has no built-in clock or system info; a script sets the text with `nimdow-wl --status`:
+nimdow-wl shows what another program prints. Which one is up to you: a one-line shell command, your own script, or a
+status program such as i3status.
 
-```sh
-while true; do nimdow-wl --status "$(date +%H:%M)"; sleep 30; done
+```toml
+[status]
+command = "while date '+%a %d %b  %H:%M '; do sleep 5; done"
 ```
 
-Put that loop into `[autostart]`, or a script for more. This one shows the load in green, and the time:
+This clock is what a new config starts with. nimdow-wl runs the command with `sh -c`, starts it again when it ends (after
+1 second, up to 60 if it keeps ending) and stops it at logout. After a config reload a changed command replaces the
+old one. The command can print plain text or use the i3bar protocol.
+
+### Plain text
+
+Each line replaces the text. This script shows the load in green, and the time:
 
 ```sh
 #!/bin/sh
 while true; do
   load=$(cut -d ' ' -f 1 /proc/loadavg)
-  nimdow-wl --status "$(printf '\033[32m%s\033[0m  \037  %s' "$load" "$(date '+%a %H:%M')")"
+  printf '\033[32m%s\033[0m  \037  %s\n' "$load" "$(date '+%a %H:%M')"
   sleep 10
 done
 ```
 
-The text goes to the bars of all monitors. For a text per monitor, put `NIMDOW_MONITOR_INDEX=N ` before each part, where 0 is
-the first monitor. Text before the first marker is for the monitors that have no part of their own:
+A program written in another language may have to flush its output after each line.
+
+### i3bar protocol
+
+Programs for i3bar and swaybar work as they are:
+
+```toml
+[status]
+command = "i3status-rs"
+```
+
+- Clicks and scrolling on a block are sent to the program, if it asks for them, so its own click actions work. A
+  [`clickRegion`](#click-regions) for the same position takes precedence.
+- Colours, backgrounds, urgent blocks and separators are shown. Pango markup is removed. Borders, `min_width`, `align`
+  and `short_text` are ignored.
+- The program has to print the protocol: i3status needs `output_format = "i3bar"` in its config.
+
+### nimdow-wl --status
+
+`nimdow-wl --status "text"` sets the text from anywhere, without a `[status]` command:
+
+```sh
+nimdow-wl --status "$(date +%H:%M)"
+```
+
+With both, the last one to update wins, so use one or the other. The desktop package uses this way: it starts
+`nimdow-wl-status` (configured in `~/.config/nimdow-wl/status.toml`) from `[autostart]`. nimdow-wl does not need that
+program. To use another one, remove it from `[autostart]` along with the `clickRegion` entries made for it, and add a
+`[status]` command.
+
+### Several monitors
+
+The text goes to the bars of all monitors. For a text per monitor, put `NIMDOW_MONITOR_INDEX=N ` before each part, where
+0 is the first monitor. Text before the first marker is for the monitors that have no part of their own:
 
 ```sh
 nimdow-wl --status "$(date +%H:%M) NIMDOW_MONITOR_INDEX=0 main screen, $(date +%c)"
-``` The desktop package already feeds the bar through
-`nimdow-wl-status`, configured in `~/.config/nimdow-wl/status.toml`.
+```
 
 ### Colours and fonts
 
-The text may contain ANSI SGR sequences (`ESC[...m`):
+Plain text may contain ANSI SGR sequences (`ESC[...m`):
 
 | Code | Effect |
 | --- | --- |
@@ -56,7 +95,7 @@ separate click region (see below).
 A `[[startProcess]]` with `clickRegion = N` (and no `keys`) runs its command when region N is clicked:
 
 - region 0 is the window title;
-- regions 1, 2, ... are the status segments, left to right;
+- regions 1, 2, ... are the status segments (or i3bar blocks), left to right;
 - tags are not regions.
 
 For example, a click on the clock opens a calendar, and scrolling over the volume changes it:

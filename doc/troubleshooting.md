@@ -70,8 +70,11 @@ startup, unless `NIMDOW_NO_SESSION` is set. Check for a warning about `dbus-upda
 `WAYLAND_DISPLAY`. In tmux or a long-running shell the variable may be from an earlier session; from another console,
 unset it.
 
-**The status text is not updated any more after I logged in again.** Start the status script from `[autostart]`, so that
-it ends with the session and starts with the next one.
+**The status text is not updated any more after I logged in again.** Run the status script as the
+`[status]` command or from `[autostart]`, so that it ends with the session and starts with the next one.
+
+**The bar says "status command failed".** The `[status]` command ended without printing anything. Run it in a terminal to
+see why; its error messages go to the output of nimdow-wl.
 
 ## Crashes
 

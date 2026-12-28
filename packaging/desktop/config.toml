@@ -140,10 +140,11 @@ clickRegion = 4
 command = "kitty --title Network -e nmtui"
 clickRegion = 7
 
-# The bar text is provided by nimdow-wl-status (it calls `nimdow-wl --status`). To use another
-# status program, remove it from the list and the clickRegion entries above, and add e.g.
-#   [status]
-#   command = "i3status-rs"
+# The bar text: nimdow-wl shows what this command prints, and starts it again when it ends. Another
+# status program works too, e.g. "i3status-rs"; remove the clickRegion entries above then.
+[status]
+command = "nimdow-wl-status --stdout"
+
 # Wallpaper: "Reverie" (/usr/share/backgrounds/nimdow-wl/reverie.jpg)
 # (use any image with swaybg -i; a solid colour only: swaybg -c '#282828')
 [autostart]
@@ -151,7 +152,6 @@ exec = [
   "swaybg -i /usr/share/backgrounds/nimdow-wl/reverie.jpg -m fill -c '#282828'",
   "mako",
   "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1",
-  "nimdow-wl-status",
   "swayidle -w timeout 600 'swaylock -f -c 282828' timeout 900 'systemctl suspend' before-sleep 'swaylock -f -c 282828'",
 ]
 

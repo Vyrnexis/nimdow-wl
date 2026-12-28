@@ -7,6 +7,11 @@
 - `barEnabled = false` turns off the bar, its tray and the `[status]` command, to use another bar such as waybar.
 - `nimdow-wl --subscribe` prints the state as JSON whenever it changes, for scripts and other bars.
 
+### Changed
+
+- The desktop package runs `nimdow-wl-status` as the `[status]` command instead of from `[autostart]`. Existing configs
+  keep working, see [nimdow-wl-status](doc/status-bar.md#nimdow-wl-status) to change yours.
+
 ## 0.10.0 (2026-12-28)
 
 ### Added

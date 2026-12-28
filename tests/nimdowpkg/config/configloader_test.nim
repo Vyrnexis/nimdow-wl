@@ -988,11 +988,12 @@ describe "Desktop package config":
     assert config.input.keyboard.layout.isNone and config.input.mouse.accelSpeed.isNone
     assert config.defaultMonitorSettings.barSettings.fonts[0] == "MesloLGS Nerd Font:size=12:antialias=true"
     assert config.defaultMonitorSettings.barSettings.height == 30
+    assert config.statusCommand == "nimdow-wl-status --stdout"
     let autostart = table["autostart"]["exec"].arrayVal
     var cmds: seq[string]
     for c in autostart: cmds.add c.stringVal
     assert cmds == @["swaybg -i /usr/share/backgrounds/nimdow-wl/reverie.jpg -m fill -c '#282828'", "mako",
-      "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1", "nimdow-wl-status",
+      "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1",
       "swayidle -w timeout 600 'swaylock -f -c 282828' timeout 900 'systemctl suspend' before-sleep 'swaylock -f -c 282828'"]
     for key in ["XF86AudioRaiseVolume", "XF86AudioLowerVolume", "XF86AudioMute", "XF86AudioMicMute",
                 "XF86MonBrightnessUp", "XF86MonBrightnessDown", "Print"]:

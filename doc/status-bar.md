@@ -73,10 +73,23 @@ command = "i3status-rs"
 nimdow-wl --status "$(date +%H:%M)"
 ```
 
-With both, the last one to update wins, so use one or the other. The desktop package uses this way: it starts
-`nimdow-wl-status` (configured in `~/.config/nimdow-wl/status.toml`) from `[autostart]`. nimdow-wl does not need that
-program. To use another one, remove it from `[autostart]` along with the `clickRegion` entries made for it, and add a
-`[status]` command.
+With both, the last one to update wins, so use one or the other.
+
+### nimdow-wl-status
+
+The desktop package shows [nimdow-wl-status](https://github.com/Vyrnexis/nimdow-wl-status), configured in
+`~/.config/nimdow-wl/status.toml`:
+
+```toml
+[status]
+command = "nimdow-wl-status --stdout"
+```
+
+nimdow-wl does not need that program. To use another one, change the command and remove the `clickRegion` entries made
+for it.
+
+A config from 0.10.0 or older starts it from `[autostart]`, which still works. To change that, remove it from the list,
+add the lines above, and log in again.
 
 ### Several monitors
 
@@ -155,7 +168,7 @@ barEnabled = false
 - Tiled windows keep clear of the space the other bar reserves.
 - The other bar does not know nimdow-wl's tags by itself, see below.
 - A config reload applies the setting. `[autostart]` commands only run at login, so start the other bar by hand
-  the first time, and remove `nimdow-wl-status` from the list if it is there.
+  the first time. If `nimdow-wl-status` is in the list, remove it: it would run for nothing.
 
 [`nimdow-wl --subscribe`](command-line.md#following-the-state) tells the other bar about tags and windows, and
 [commands](command-line.md#running-controls) change them. For example a waybar module with the viewed tags, where the

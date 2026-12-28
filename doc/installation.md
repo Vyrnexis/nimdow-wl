@@ -13,8 +13,8 @@ are listed in `packaging/arch/PKGBUILD`; `nimble install -d` fetches `parsetoml`
 
 - `nimdow-wl-git`: the window manager only (River integration, systemd user target, portal config, man page).
 - `nimdow-wl-desktop-git`: a complete desktop on a minimal install (dependencies are in the PKGBUILD). It adds:
-  - `/etc/xdg/nimdow-wl/config.toml`: kitty, nimlaunch, volume/brightness/screenshot keys, status bar click
-    actions, and autostart of swaybg, mako, a polkit agent, `nimdow-wl-status` and swayidle (locks with swaylock
+  - `/etc/xdg/nimdow-wl/config.toml`: kitty, nimlaunch, volume/brightness/screenshot keys, `nimdow-wl-status` for
+    the bar with its click actions, and autostart of swaybg, mako, a polkit agent and swayidle (locks with swaylock
     after 10 minutes and before suspend).
   - `/etc/xdg/nimdow-wl/status.toml`: the bar segments shown by `nimdow-wl-status`.
 

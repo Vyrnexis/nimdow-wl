@@ -79,6 +79,8 @@ scenario_trayClick() {
 
 scenario_trayTooltip() {
   begin trayTooltip
+  # The scenario before may have left the pointer where the icon will be.
+  "$INPUT" move $((WIDTH / 3)) $((BAR / 2))
   tray_up
   local nx y=$((BAR / 2))
   nx="$(tray_x fake-name)"

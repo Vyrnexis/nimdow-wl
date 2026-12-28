@@ -75,8 +75,10 @@ describe "Incoming commands":
     var incoming: Incoming
     let (ours, client) = newPair()
     incoming.add(ours, selector)
-    client.write 'x'.repeat(65 * 1024)
-    incoming.receive(selector, proc(client: Socket, message: string) = doAssert false)
+    # In pieces: the socket buffers are small on FreeBSD.
+    for _ in 1..17:
+      client.write 'x'.repeat(4096)
+      incoming.receive(selector, proc(client: Socket, message: string) = doAssert false)
     assert "too long" in client.received
     assert selector.isEmpty
 

@@ -22,6 +22,8 @@ type
   BarState* = object
     tags*: seq[BarTag]
     title*, status*: string
+    ## The symbol of the layout ("": none).
+    layoutLabel*: string
     windows*: seq[BarWindow]
     monitorSelected*: bool
     width*, height*: int
@@ -45,7 +47,7 @@ type
     width*, height*: int
 
   ClickKind* = enum
-    ckNone, ckTag, ckTitle, ckStatus, ckMenu, ckWindow
+    ckNone, ckTag, ckTitle, ckStatus, ckMenu, ckWindow, ckLayout
 
   ## A clickable region of the last draw. The x offsets of its characters are
   ## only worked out when it is clicked (`regionAt`), from what it shows.

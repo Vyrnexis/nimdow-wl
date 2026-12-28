@@ -94,6 +94,46 @@ describe "Scrolling layout on a monitor":
     m.setFullscreen(c[2], true)
     assert m.scrollLayout.order == @[c[0], c[2]]
 
+  it "moves the focus on from a fullscreen window":
+    let (m, c) = scrollingMonitor(3)
+    m.setSelectedClient(c[1])
+    m.doLayout()
+    let x = c[1].x
+    m.setFullscreen(c[1], true)
+    assert c[1].fillsScreen and not c[0].isVisible and not c[2].isVisible
+    m.focusDirection(dirRight)
+    m.doLayout()
+    assert m.taggedClients.currClient == c[2]
+    assert c[1].isFullscreen and not c[1].fillsScreen and c[1].isVisible and c[2].isVisible
+    m.focusNextClient(reversed = true)
+    m.doLayout()
+    assert m.taggedClients.currClient == c[1] and c[1].fillsScreen and not c[2].isVisible
+    # Leaving fullscreen puts everything back in its place.
+    m.setFullscreen(c[1], false)
+    assert not c[1].fillsScreen and c[1].x == x and c[1].width == c[0].width
+
+  it "keeps a fullscreen window in front of new ones":
+    let (m, c) = scrollingMonitor(2)
+    m.setFullscreen(c[1], true)
+    let client = newClient(cast[Window](9))
+    m.addClient(client)
+    assert m.taggedClients.currClient == c[1] and c[1].fillsScreen and not client.isVisible
+    # A floating one keeps the focus, as in the master layout.
+    m.setFullscreen(c[1], false)
+    m.setFloating(c[1], true)
+    m.setFullscreen(c[1], true)
+    m.focusDirection(dirLeft)
+    m.focusNextClient(reversed = false)
+    assert m.taggedClients.currClient == c[1] and c[1].fillsScreen
+
+  it "does not move the focus from a fullscreen window in the master layout":
+    let (m, c) = scrollingMonitor(3)
+    m.toggleLayout()
+    m.setFullscreen(c[2], true)
+    m.focusDirection(dirLeft)
+    m.focusNextClient(reversed = false)
+    assert m.taggedClients.currClient == c[2] and c[2].fillsScreen
+
   it "moves focus and windows by direction in the master layout too":
     let (m, c) = scrollingMonitor(3)
     m.toggleLayout()

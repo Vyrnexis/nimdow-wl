@@ -633,6 +633,7 @@ describe "Config settings":
     assert bar.position == bpTop
     assert bar.menuCommand == "" and bar.menuLabel == "Menu"
     assert not bar.windowList and bar.windowButtonWidth == 180
+    assert bar.layoutMasterLabel == "[]=" and bar.layoutScrollingLabel == "|||"
     assert bar.buttonColor == -1 and bar.activeColor == -1
     bar = loaded("""
     [settings]
@@ -643,6 +644,8 @@ describe "Config settings":
     barMenuLabel = "Apps"
     barWindowList = true
     barWindowButtonWidth = 150
+    barLayoutMasterLabel = ""
+    barLayoutScrollingLabel = "scroll"
     barButtonColor = "#e5e8ec"
     barActiveColor = "#e2f3f1"
     """).defaultMonitorSettings.barSettings
@@ -651,6 +654,7 @@ describe "Config settings":
     assert bar.menuCommand == "wofi --show drun"
     assert bar.menuIcon == "/usr/share/icons/menu.png" and bar.menuLabel == "Apps"
     assert bar.windowList and bar.windowButtonWidth == 150
+    assert bar.layoutMasterLabel == "" and bar.layoutScrollingLabel == "scroll"
     assert bar.buttonColor == 0xe5e8ec and bar.activeColor == 0xe2f3f1
     bar = loaded("""
     [settings]

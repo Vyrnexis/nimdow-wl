@@ -35,6 +35,8 @@ type
     columns*: seq[Column]
     ## The position on the strip that is at the left edge of the screen.
     view*: int
+    ## `view` before the focused client became fullscreen, to return to.
+    viewBefore*: int
     focused*: Client
     ## What the last `arrange` was given and got.
     usable: Area
@@ -52,7 +54,9 @@ proc screenWidth(this: ScrollingLayout): int =
 proc pixels(this: ScrollingLayout, column: Column): int =
   ## Width of the column with its borders. Columns whose parts add up to 1 fill
   ## the screen exactly, with the gaps between them.
-  let width = if column.full: maxColumnWidth else: column.width
+  let
+    full = column.full or column.clients.anyIt(it.isFullscreen)
+    width = if full: maxColumnWidth else: column.width
   max(this.borderWidth.int * 2 + 1,
     int((this.screenWidth + this.gapSize.int).float * width) - this.gapSize.int)
 
@@ -276,5 +280,6 @@ proc adopt*(this, old: ScrollingLayout) =
   ## Takes over the columns of the monitor an output had before it was removed.
   this.columns = old.columns
   this.view = old.view
+  this.viewBefore = old.viewBefore
   this.focused = old.focused
   this.stripWidth = old.stripWidth

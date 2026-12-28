@@ -35,6 +35,9 @@ type
     ## Desired visibility (the monitor's selected tags contain one of our tags).
     isVisible*: bool
     isFullscreen*: bool
+    ## Covers the output now. Not so for a fullscreen client in a scrolling layout
+    ## while another one has the focus: it is in its column then.
+    fillsScreen*: bool
     isFloating*: bool
     # Non-resizable
     isFixedSize*: bool
@@ -96,6 +99,8 @@ type
     pointerRequestEdges*: uint32
     # What was last sent to River.
     sentFullscreen*: bool
+    ## The window was told that it is fullscreen (also while it is in its column).
+    sentInformed*: bool
     sentFullscreenOutput*: RiverOutputV1
     sentTiled*: bool
     ## Dimensions the window actually took (river_window_v1.dimensions).

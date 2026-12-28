@@ -88,6 +88,7 @@ All of these go into the `[settings]` table. Sizes are in logical pixels. Colour
 | `barMenuIcon`, `barMenuLabel` | none, `"Menu"` | PNG icon of that button, or its text without an icon |
 | `barWindowList` | `false` | Windows of the viewed tags as buttons instead of the title |
 | `barWindowButtonWidth` | `180` | Largest width of such a button, 40 to 1000 |
+| `barLayoutMasterLabel`, `barLayoutScrollingLabel` | `"[]="`, `"\|\|\|"` | Symbol after the tags for the [layout](scrolling.md) of the viewed tag; `""` shows none |
 | `barButtonColor`, `barActiveColor` | none | Rounded backgrounds of the buttons, and of the viewed tags and the focused window's button |
 
 **Tray**

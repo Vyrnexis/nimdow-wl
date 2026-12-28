@@ -18,7 +18,10 @@ others smaller: it gets a column next to the focused one, and the view moves alo
 
 ## Turning it on
 
-**Super+T** switches the viewed tag between the two layouts. To have a tag start with it, set its `layout`:
+**Super+T** switches the viewed tag between the two layouts, until you log out. The symbol after the tags on the bar shows
+which one it has: `[]=` for master and stack, `|||` for scrolling. A click on it switches too.
+
+To have a tag start with it, set its `layout`:
 
 ```toml
 [monitors.default.tags]
@@ -51,6 +54,10 @@ Scrolling with the mouse wheel over the window title on the bar also goes from c
 | Super+M | `toggleColumnFullWidth` | The full width, and back |
 | Super+Shift+C | `centerColumn` | Puts the column in the middle of the screen |
 | Super+R | `rotateClients` | Moves the last column to the start |
+
+Super+F makes a window fullscreen, above the bar. The focus can still move on to the other columns with the keys above:
+the window is then in its column, over the full width, and fullscreen again when you come back to it. New windows and
+dialogs stay behind it until then. (In the master and stack layout the focus stays on a fullscreen window.)
 
 Super+right drag resizes the column under the pointer. Super+left drag takes the window out of the strip and makes it
 float.

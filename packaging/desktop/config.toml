@@ -190,6 +190,9 @@ exec = [
   # The windows of the shown tags as buttons instead of the focused window's title; a click focuses one:
   #barWindowList = false
   #barWindowButtonWidth = 180
+  # The symbol after the tags for the layout of the viewed tag; a click switches it (super+t), "" shows none:
+  #barLayoutMasterLabel = "[]="
+  #barLayoutScrollingLabel = "|||"
   # Rounded backgrounds (default: none) behind the menu and window buttons, and behind the selected
   # tags and the focused window's button:
   # barButtonColor = "#3a3c4e"

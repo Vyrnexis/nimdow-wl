@@ -78,6 +78,19 @@ scenario_scrolling() {
   expect "fullscreen" 'F.fullscreen'
   key super+f
   expect "and back in its column" "(F.fullscreen | not) and $COLS == \"b|c|a\""
+  key super+f
+  expect "covers the output" "F.fillsScreen and F.reportedWidth == $WIDTH and F.reportedHeight == $HEIGHT"
+  key super+ctrl+Left
+  expect "the focus leaves a fullscreen window" \
+    'F.app_id == "e2e-b" and (F.offscreen | not) and (app("e2e-c") | .fullscreen and (.fillsScreen | not))'
+  expect "which is in its column" \
+    "app(\"e2e-c\") | .width + 2 == $WIDTH - 24 and .reportedWidth == .width and .drawnX == .x"
+  shot scrollingFullscreen
+  key super+j
+  expect "and fullscreen again with the focus" \
+    "F.app_id == \"e2e-c\" and F.fillsScreen and F.reportedWidth == $WIDTH and F.reportedHeight == $HEIGHT"
+  key super+f
+  expect "left fullscreen" "(F.fullscreen | not) and F.width == $w + 10 and $COLS == \"b|c|a\""
   key super+space
   expect "floating" "F.floating and $COLS == \"b|a\""
   key super+space

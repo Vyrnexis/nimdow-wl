@@ -324,7 +324,12 @@ scenario_barClick() {
   "$INPUT" move "$(bar_tag_x 1)" $((BAR / 2))
   "$INPUT" click left
   expect "bar click on tag 1 views it" 'M.selectedTags == [1]'
+  "$INPUT" move $((24 * 9 + 20)) $((BAR / 2))
+  "$INPUT" click left
+  expect "a click on the layout symbol switches the layout" 'M.layout == "scrolling" and M.selectedTags == [1]'
   shot barClick
+  "$INPUT" click left
+  expect "and back" 'M.layout == "master"'
 }
 
 scenario_barScroll() {
@@ -463,8 +468,8 @@ barActiveColor = \"#6272a4\""
 
 scenario_barWindowList() {
   begin barWindowList
-  # The buttons start after the nine tags and a space: 100 wide, 6 apart.
-  button_x() { echo $((24 * 9 + 8 + 50 + 106 * ($1 - 1))); }
+  # The buttons start after the nine tags, the layout symbol and a space: 100 wide, 6 apart.
+  button_x() { echo $((24 * 9 + 40 + 8 + 50 + 106 * ($1 - 1))); }
   bar_config "barWindowList = true
 barWindowButtonWidth = 100
 barButtonColor = \"#44475a\""

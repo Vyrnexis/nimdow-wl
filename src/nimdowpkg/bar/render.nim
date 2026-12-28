@@ -267,6 +267,18 @@ proc renderTags(this: StatusBar, startX = 0): int =
 
   return textXPos
 
+proc renderLayoutLabel(this: StatusBar, x: int): int =
+  ## The symbol of the viewed tag's layout, right after the tags as if it was one
+  ## more. Returns where it ends.
+  let text = sanitize(this.wanted.layoutLabel)
+  if text.len == 0:
+    return x
+  let
+    layout = this.setText(text, this.fonts.primary)
+    info = measure(layout)
+  this.drawLayout(layout, info.height, x, toColor(this.settings.fgColor))
+  x + info.width + this.settings.tagPadding.int * 2
+
 proc renderTray(this: StatusBar, minX: int): int =
   ## Draws the tray icons at the right edge, as many as fit right of `minX`.
   ## Returns the x position where the tray starts (the right edge when there
@@ -488,7 +500,9 @@ proc draw*(this: StatusBar, cr: Cairo) =
   this.cr.fillRect(bg, 0, 0, width, height, true)
 
   let menuRight = this.renderMenuButton()
-  let tagLengthPixels = this.renderTags(menuRight)
+  let
+    tagsRight = this.renderTags(menuRight)
+    tagLengthPixels = this.renderLayoutLabel(tagsRight)
   # The title needs to know where the status starts, but the click regions are
   # ordered tags, title, status: its slot is reserved here and filled last.
   let titleRegion = this.clickables.len
@@ -503,6 +517,9 @@ proc draw*(this: StatusBar, cr: Cairo) =
   if this.settings.menuCommand.len > 0:
     # After the others: the regions' numbers (tags, title, status) stay as they were.
     this.clickables.add Clickable(start: 0, stop: menuRight, kind: ckMenu)
+  if tagLengthPixels > tagsRight:
+    let pad = this.settings.tagPadding.int
+    this.clickables.add Clickable(start: tagsRight - pad, stop: tagLengthPixels - pad, kind: ckLayout)
 
   this.cr = nil
 
@@ -510,7 +527,7 @@ proc characterOffsets(this: StatusBar, region: Clickable): seq[int] =
   ## The x offsets of the characters of the region, relative to its start: the
   ## text is laid out again, only a clicked region needs this.
   case region.kind
-  of ckNone, ckMenu, ckWindow:
+  of ckNone, ckMenu, ckWindow, ckLayout:
     discard
   of ckTag:
     if region.first in 0 ..< this.tagLabels.len:

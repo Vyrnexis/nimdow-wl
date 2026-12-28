@@ -103,7 +103,7 @@ proc flushClip(client: Client, monitor: Monitor, scrolled: bool) =
   ## Cuts off what sticks out of the monitor in a scrolling layout: it would be
   ## visible on the monitor next to it.
   var clip: tuple[x, y, width, height: int]
-  if scrolled and not client.isFullscreen:
+  if scrolled and not client.fillsScreen:
     let
       usable = monitor.usableArea()
       border = client.borderWidth.int
@@ -138,24 +138,26 @@ proc applyManageState(this: WindowManager) =
       client.flushVisibility()
 
       # Fullscreen is handled by River (position and dimensions).
-      if client.isFullscreen:
+      if client.fillsScreen:
         if not client.sentFullscreen or client.sentFullscreenOutput != monitor.output:
           river_window_v1_fullscreen(client.window, monitor.output)
-          if not client.sentFullscreen:
-            river_window_v1_inform_fullscreen(client.window)
           client.sentFullscreen = true
           client.sentFullscreenOutput = monitor.output
       elif client.sentFullscreen:
         river_window_v1_exit_fullscreen(client.window)
-        river_window_v1_inform_not_fullscreen(client.window)
         client.sentFullscreen = false
         client.sentFullscreenOutput = nil
+      # The window keeps its fullscreen look (e.g. a video) in its column.
+      if client.isFullscreen != client.sentInformed:
+        if client.isFullscreen: river_window_v1_inform_fullscreen(client.window)
+        else: river_window_v1_inform_not_fullscreen(client.window)
+        client.sentInformed = client.isFullscreen
 
       # Floating clients without a size yet (0) let the window choose.
       # New windows always get a proposal, even when hidden (e.g. ruled onto
       # another tag): it is their initial configure, without which they never
       # map. After that, only propose when the size changes.
-      if client.isFullscreen:
+      if client.fillsScreen:
         client.sentWidth = -1
         client.sentHeight = -1
       elif client.isNew or (client.isVisible and
@@ -237,7 +239,7 @@ proc applyManageState(this: WindowManager) =
   if this.warpMonitor != nil and this.seats.len > 0:
     var x, y: int
     let client = this.warpClient
-    if client != nil and not client.isFullscreen and client.isVisible:
+    if client != nil and not client.fillsScreen and client.isVisible:
       let middle = client.center
       x = middle.x
       y = middle.y
@@ -411,19 +413,23 @@ proc applyRenderState(this: WindowManager) =
         monitor.isStatusBarEnabled
       )
     for client in monitor.clients.items:
+      let scrolled = monitor.scrollLayout != nil and client.isOnStrip
       if not client.isVisible:
-        client.wasDrawn = false
+        if scrolled and monitor.taggedClients.isOnSelectedTags(client):
+          # Behind a fullscreen one: it glides from its place when that is left.
+          discard client.glide(now, 0)
+        else:
+          client.wasDrawn = false
         continue
       if client.needsCenter and client.isFloating:
         if client.centerOnMonitor(monitor):
           this.markDirty()
-      let scrolled = monitor.scrollLayout != nil and client.isOnStrip
       if client.glide(now,
           if scrolled and not dragging: monitor.monitorSettings.layoutSettings.animationDuration
           else: 0):
         this.gliding = true
         this.glideDue = now + initDuration(milliseconds = FrameMs)
-      client.offscreen = scrolled and not client.isFullscreen and
+      client.offscreen = scrolled and not client.fillsScreen and
         not monitor.isInView(client.drawn.x, client.totalWidth) and
         not monitor.isInView(client.x, client.totalWidth)
       client.flushVisibility()
@@ -431,10 +437,10 @@ proc applyRenderState(this: WindowManager) =
       let color =
         if client == focusedClient: settings.borderColorFocused
         else: settings.borderColorUnfocused
-      let bw = if client.isFullscreen: 0'i32 else: client.borderWidth.int32
+      let bw = if client.fillsScreen: 0'i32 else: client.borderWidth.int32
       # River positions fullscreen windows itself. Layout areas include the
       # border; River positions the window content.
-      if client.isFullscreen:
+      if client.fillsScreen:
         client.sentPosition = false
       elif not client.sentPosition or client.sentX != client.drawn.x + bw.int or
            client.sentY != client.drawn.y + bw.int:
@@ -467,7 +473,7 @@ proc applyRenderState(this: WindowManager) =
     fullscreen.setLen 0
     for client in monitor.clientSelection:
       if client.isVisible:
-        if client.isFullscreen: fullscreen.add client.node
+        if client.fillsScreen: fullscreen.add client.node
         elif client.isFloating: floating.add client.node
         else: stack.add client.node
     stack.add floating

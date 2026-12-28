@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The bar shows a symbol for the layout of the viewed tag after the tags: `[]=` for master and stack, `|||` for
+  scrolling. A click on it switches the layout. `barLayoutMasterLabel` and `barLayoutScrollingLabel` change it.
+
+### Changed
+
+- In the scrolling layout the focus can move on from a fullscreen window. It is in its column meanwhile, and fullscreen
+  again when it gets the focus back.
+
 ## 0.11.1 (2026-12-28)
 
 ### Fixed

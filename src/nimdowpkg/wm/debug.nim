@@ -21,6 +21,7 @@ proc clientJson(client: Client, focused: Client): JsonNode =
     "tags": tags,
     "floating": client.isFloating,
     "fullscreen": client.isFullscreen,
+    "fillsScreen": client.fillsScreen,
     "visible": client.isVisible,
     "focused": client == focused,
     "borderWidth": client.borderWidth.int,

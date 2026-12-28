@@ -2,7 +2,7 @@
 
 [Back to README](../README.md)
 
-The bar shows the tags on the left, the focused window's title in the center and the status text and tray icons on
+The bar shows the tags on the left, followed by a symbol for the layout of the viewed tag, the focused window's title in the center and the status text and tray icons on
 the right. It is rendered at the output's (fractional) scale.
 
 It can also be at the bottom of the screen, have a menu button, and show a button for each window instead of the title:
@@ -125,7 +125,7 @@ A `[[startProcess]]` with `clickRegion = N` (and no `keys`) runs its command whe
 
 - region 0 is the window title (nothing with `barWindowList`);
 - regions 1, 2, ... are the status segments (or i3bar blocks), left to right;
-- tags, the menu button and the buttons of the window list are not regions.
+- tags, the layout symbol, the menu button and the buttons of the window list are not regions.
 
 For example, a click on the clock opens a calendar, and scrolling over the volume changes it:
 

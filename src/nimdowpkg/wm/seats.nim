@@ -290,6 +290,10 @@ proc handleBarClicks*(this: WindowManager) =
       if click.button == 1:
         runCommand(bar.barSettings.menuCommand)
       continue
+    if kind == ckLayout:
+      if click.button == 1:
+        monitor.toggleLayout()
+      continue
     if kind == ckWindow:
       if click.button == 1:
         for client in monitor.barWindows:

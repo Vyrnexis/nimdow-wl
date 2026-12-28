@@ -150,6 +150,8 @@ type
     ## window's title; clicking one focuses it. Each at most `windowButtonWidth`.
     windowList*: bool
     windowButtonWidth*: uint
+    ## What stands for the layout of the viewed tag, after the tags (empty: nothing).
+    layoutMasterLabel*, layoutScrollingLabel*: string
     ## Rounded backgrounds (hex, -1: none): `buttonColor` behind the menu button
     ## and the window buttons, `activeColor` behind the selected tags and the
     ## focused window's button.
@@ -239,7 +241,7 @@ const
     "barBackgroundColor", "barTransparency", "barSelectionColor", "barHasWindowsColor",
     "barShowIndicator", "barTagPadding", "windowTitlePosition", "barPosition", "barMenuCommand",
     "barMenuIcon", "barMenuLabel", "barWindowList", "barWindowButtonWidth", "barButtonColor",
-    "barActiveColor", "trayEnabled", "trayMonitor",
+    "barActiveColor", "barLayoutMasterLabel", "barLayoutScrollingLabel", "trayEnabled", "trayMonitor",
     "trayIconPadding", "trayIconSpacing", "trayIconTheme", "menuBorderColor", "menuWidthMin",
     "lockCommand", "hotkeyOverlayAtStartup", "loggingEnabled"]
   ## Controls that repeat while their key is held (unless `repeat = false`).
@@ -279,6 +281,8 @@ proc defaultMonitorSettings(): MonitorSettings =
     position: bpTop,
     menuLabel: "Menu",
     windowButtonWidth: 180,
+    layoutMasterLabel: "[]=",
+    layoutScrollingLabel: "|||",
     buttonColor: -1,
     activeColor: -1
   )
@@ -782,6 +786,8 @@ proc populateBarSettings*(this: Config, barSettings: var BarSettings, settingsTa
   setIfSome barSettings.menuLabel, settingsTable.getStr("barMenuLabel")
   setIfSome barSettings.windowList, settingsTable.getBool("barWindowList")
   barSettings.windowButtonWidth.setNum(settingsTable, "barWindowButtonWidth", 40, maxPixels)
+  setIfSome barSettings.layoutMasterLabel, settingsTable.getStr("barLayoutMasterLabel")
+  setIfSome barSettings.layoutScrollingLabel, settingsTable.getStr("barLayoutScrollingLabel")
   setIfSome barSettings.buttonColor, settingsTable.getHex("barButtonColor")
   setIfSome barSettings.activeColor, settingsTable.getHex("barActiveColor")
 

@@ -46,6 +46,7 @@ type
 
 proc applyScrollSettings(this: Monitor)
 proc doLayout*(this: Monitor)
+proc scrollLayout*(this: Monitor): ScrollingLayout
 proc updateMonitor*(this: Monitor)
 proc setSelectedClient*(this: Monitor, client: Client)
 
@@ -211,7 +212,9 @@ proc syncStatusBar*(this: Monitor, isSelected: bool) =
     for client in this.barWindows:
       windows.add BarWindow(window: client.window, focused: client == currClient,
                             title: (if client.title.len > 0: client.title else: client.appId))
-  this.statusBar.update(tagStates.toOpenArray(0, count - 1), title, isSelected, windows)
+  let settings {.cursor.} = this.monitorSettings.barSettings
+  this.statusBar.update(tagStates.toOpenArray(0, count - 1), title, isSelected, windows,
+    if this.scrollLayout != nil: settings.layoutScrollingLabel else: settings.layoutMasterLabel)
 
 proc setConfig*(this: Monitor, config: Config) =
   var oldMasterCounts, oldDefaultWidths: seq[int]
@@ -350,10 +353,12 @@ proc doLayout*(this: Monitor) =
   this.layoutDirty = false
 
   # Only the topmost (most recently selected) fullscreen client is shown while
-  # there is one on the viewed tags, and it gets the focus.
+  # there is one on the viewed tags, and it gets the focus. One on the strip of a
+  # scrolling layout is only shown so while it has the focus.
+  let selected = this.taggedClients.currClient
   var topmostFullscreen: Client
   for client in this.taggedClients.currClientsSelectionNewToOldIter:
-    if client.isFullscreen:
+    if client.isFullscreen and (scroll == nil or client == selected or not client.isOnStrip):
       topmostFullscreen = client
       break
   if topmostFullscreen != nil and
@@ -361,9 +366,14 @@ proc doLayout*(this: Monitor) =
     this.taggedClients.selectClient(topmostFullscreen.window)
 
   for client in this.clients.mitems:
+    let onViewedTags = this.taggedClients.isOnSelectedTags(client)
     client.isVisible =
-      this.taggedClients.isOnSelectedTags(client) and
-      (topmostFullscreen == nil or client == topmostFullscreen)
+      onViewedTags and (topmostFullscreen == nil or client == topmostFullscreen)
+    if scroll != nil and onViewedTags and client.isOnStrip:
+      client.fillsScreen = client == topmostFullscreen
+    elif onViewedTags or not client.isFullscreen:
+      client.fillsScreen = client.isFullscreen
+    # (Else it stays as it was when its tag was viewed.)
     # Scrolled into view: shown before it gets the focus. (Hiding waits until it
     # has moved out, see `applyRenderState`.)
     if scroll == nil or not client.isOnStrip or this.isInView(client.x, client.totalWidth):
@@ -404,6 +414,7 @@ proc toggleTagsForClient*(
 proc addClient*(this: Monitor, client: Client, assignToSelectedTags: bool = true) =
   this.sentStack.setLen 0
   client.monitorID = this.id
+  let covering = this.taggedClients.currClient
   this.clients.append(client)
   this.clientSelection.add(client)
   if assignToSelectedTags:
@@ -413,6 +424,9 @@ proc addClient*(this: Monitor, client: Client, assignToSelectedTags: bool = true
     # Nothing viewed: fall back to the previous tag.
     if client.tagIDs.len == 0:
       client.tagIDs.incl(this.previousTagID)
+  if covering != nil and covering.fillsScreen:
+    # A new window does not take the focus from a fullscreen one.
+    this.taggedClients.selectClient(covering.window)
   this.doLayout()
 
 proc rotateClients*(this: Monitor) =
@@ -470,11 +484,15 @@ proc stepIndex*(i, n, delta: int): int =
   ## `i` moved by `delta` within 0 ..< n, wrapping around.
   (i + delta + n) mod n
 
+proc keepsFocus(this: Monitor, client: Client): bool =
+  ## A fullscreen client should be the ONLY thing you interact with, but on the
+  ## strip of a scrolling layout the focus can move on.
+  client.isFullscreen and (this.scrollLayout == nil or not client.isOnStrip)
+
 proc focusNextClient*(this: Monitor, reversed: bool) =
   ## Focuses the next (`reversed`: previous) client in the stack.
   let currClient = this.taggedClients.currClient
-  if currClient != nil and currClient.isFullscreen:
-    # Fullscreen clients should be the ONLY thing you interact with.
+  if currClient != nil and this.keepsFocus(currClient):
     return
 
   if this.scrollLayout != nil:
@@ -521,7 +539,7 @@ proc neighbour(this: Monitor, client: Client, direction: Direction): Client =
 
 proc focusDirection*(this: Monitor, direction: Direction) =
   this.taggedClients.withSomeCurrClient(client):
-    if not client.isFullscreen:
+    if not this.keepsFocus(client):
       this.setSelectedClient(this.neighbour(client, direction))
 
 proc moveDirection*(this: Monitor, direction: Direction) =
@@ -593,6 +611,13 @@ proc setFullscreen*(this: Monitor, client: Client, fullscreen: bool) =
   if client.isFullscreen == fullscreen:
     return
   client.isFullscreen = fullscreen
+  # (Corrected by `doLayout`, if its tag is viewed.)
+  client.fillsScreen = fullscreen
+  let scroll = this.scrollLayout
+  if scroll != nil and scroll.focused == client:
+    # The column is as wide as the screen meanwhile, which moves the view.
+    if fullscreen: scroll.viewBefore = scroll.view
+    else: scroll.view = scroll.viewBefore
   this.doLayout()
 
 proc toggleFullscreenForSelectedClient*(this: Monitor) =

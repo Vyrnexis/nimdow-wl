@@ -42,7 +42,7 @@ several tags at once (Super+Ctrl+3).
 ## Or let them scroll
 
 Super+T gives the tag you are on another layout: windows in columns next to each other, that keep their size and scroll
-in and out of view as you move. See [Scrolling layout](scrolling.md).
+in and out of view as you move. The bar then shows `|||` after the tags instead of `[]=`. See [Scrolling layout](scrolling.md).
 
 ## Floating windows
 

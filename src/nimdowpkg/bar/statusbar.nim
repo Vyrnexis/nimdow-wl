@@ -121,7 +121,7 @@ proc fontSet*(this: StatusBar): FontSet =
 proc origin*(this: StatusBar): tuple[x, y: int] = (this.originX, this.originY)
 
 proc update*(this: StatusBar, tags: openArray[BarTag], title: string, monitorSelected: bool,
-    windows: openArray[BarWindow] = []) =
+    windows: openArray[BarWindow] = [], layoutLabel = "") =
   ## Sets what the bar shows for tags and the focused window; drawn by `flush`.
   ## Only writes what differs.
   if this.wanted.tags.len != tags.len:
@@ -133,6 +133,8 @@ proc update*(this: StatusBar, tags: openArray[BarTag], title: string, monitorSel
     this.wanted.title = title
   if this.wanted.windows != @windows:
     this.wanted.windows = @windows
+  if this.wanted.layoutLabel != layoutLabel:
+    this.wanted.layoutLabel = layoutLabel
   this.wanted.monitorSelected = monitorSelected
 
 proc setTray*(this: StatusBar, tray: Tray) =

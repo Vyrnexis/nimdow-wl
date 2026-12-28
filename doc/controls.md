@@ -27,7 +27,7 @@ number key: `"super+1..9" = "goToTag"`, but `"super+F1" = "goToTag 1"`. On the c
 | Super+Shift+K | `moveWindowPrevious` | Moves the window up the stack. |
 | Super+Ctrl+Left, Right, Up, Down | `focusLeft`, `focusRight`, `focusUp`, `focusDown` | Focuses the window in that direction. |
 | Super+Ctrl+Shift+Left, Right, Up, Down | `moveWindowLeft`, `moveWindowRight`, `moveWindowUp`, `moveWindowDown` | Swaps the window with the one in that direction. Moves a floating window. |
-| Super+F | `toggleFullscreen` | Toggles fullscreen for the selected window. |
+| Super+F | `toggleFullscreen` | Toggles fullscreen for the selected window. In the [scrolling layout](scrolling.md) the focus can still move to other windows. |
 | Super+Shift+Q | `destroySelectedWindow` | Closes the selected window. |
 
 ## Floating

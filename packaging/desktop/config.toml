@@ -103,7 +103,10 @@ clickRegion = 4
 command = "kitty --title Network -e nmtui"
 clickRegion = 7
 
-# The bar text is provided by nimdow-wl-status (it calls `nimdow-wl --status`).
+# The bar text is provided by nimdow-wl-status (it calls `nimdow-wl --status`). To use another
+# status program, remove it from the list and the clickRegion entries above, and add e.g.
+#   [status]
+#   command = "i3status-rs"
 # Wallpaper: "Reverie" (/usr/share/backgrounds/nimdow-wl/reverie.jpg)
 # (use any image with swaybg -i; a solid colour only: swaybg -c '#282828')
 [autostart]

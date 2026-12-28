@@ -52,6 +52,8 @@ proc reexec*() =
   if not armed:
     return
   armed = false
+  # The new instance starts its own.
+  endStatusProgram()
   # The mask survives execve, and a signal is blocked inside its own handler.
   var none, previous: Sigset
   discard sigemptyset(none)

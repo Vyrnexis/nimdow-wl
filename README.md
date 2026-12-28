@@ -13,7 +13,8 @@ reads the input devices, nimdow-wl decides where windows go. It is a Wayland por
 
 - **Tiling** in the style of dwm: a master area and a stack, nine tags per monitor, floating and fullscreen windows,
   a scratchpad and app rules.
-- **Status bar** with tags, window title and status text with colours and click actions.
+- **Status bar** with tags, window title and status text from a script or any i3bar status program,
+  with colours and click actions.
 - **System tray** (StatusNotifierItem) with context menus and tooltips.
 - **Several monitors**, set up by number or name. An output that is plugged in again gets its windows and tags back.
 - **Scriptable**: every control is also a command, with an exit status and the state as JSON.

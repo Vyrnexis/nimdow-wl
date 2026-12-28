@@ -59,13 +59,16 @@ modifiers = [ "super" ]
 # or brightness steps). [controls] take repeat too: it is on by default for the master
 # width and for moving and resizing floating windows.
 
-# The status text on the bar is set with `nimdow-wl --status "text"`, e.g. from a script:
-#   while true; do nimdow-wl --status "$(date +%H:%M)"; sleep 30; done
+# What the bar shows on the right: each line the command prints replaces the text. It is
+# started again when it ends. Programs for i3bar and swaybar work too, with their click
+# actions, e.g. command = "i3status-rs". See doc/status-bar.md.
+[status]
+command = "while date '+%a %d %b  %H:%M '; do sleep 5; done"
+
 [autostart]
 exec = [
   #"firefox",
   #"alacritty",
-  #"while true; do nimdow-wl --status \"$(date +%H:%M)\"; sleep 30; done",
 ]
 
 [settings]

@@ -341,7 +341,19 @@ Shows or hides the key bindings overlay.
 Exits nimdow-wl (River exits with it).
 .
 .SH BAR TEXT AND CLICK REGIONS
-The status text may contain ANSI SGR colour sequences
+The status text is what the
+.B command
+of the
+.B [status]
+table prints, or is set with
+.BR "nimdow-wl \-\-status" .
+The command prints one line per update, or uses the i3bar protocol
+(as i3status, i3status-rust and i3blocks do); clicks on a block are then sent to it,
+unless there is a
+.B clickRegion
+for its position.
+.PP
+Plain status text may contain ANSI SGR colour sequences
 .RB ( ESC [ ... m ):
 0 resets, 30\-37 and 90\-97 set the foreground, 40\-47 and 100\-107 the background,
 39 and 49 restore the defaults,
@@ -437,6 +449,10 @@ and
 (run again and again while the key is held) and
 .B clickRegion
 (see above).
+.TP
+.B [status]
+.BR command :
+prints the status text of the bar. It is started again when it ends.
 .TP
 .B [[appRule]]
 Window rules. The first rule whose

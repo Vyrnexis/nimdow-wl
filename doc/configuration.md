@@ -5,6 +5,7 @@
 - [Config file](#config-file)
 - [Settings](#settings)
 - [Key bindings and programs](#key-bindings-and-programs)
+- [Status text](#status-text)
 - [Monitors and tags](#monitors-and-tags)
 - [App rules](#app-rules)
 - [Input devices](#input-devices)
@@ -136,6 +137,17 @@ exec = [
   "swaybg -i ~/wallpaper.jpg -m fill",
 ]
 ```
+
+## Status text
+
+The lines printed by this command are shown on the right of the bar:
+
+```toml
+[status]
+command = "while date '+%a %d %b  %H:%M '; do sleep 5; done"
+```
+
+Status programs for i3bar and swaybar work too, see [Status text](status-bar.md#status-text).
 
 ## Monitors and tags
 

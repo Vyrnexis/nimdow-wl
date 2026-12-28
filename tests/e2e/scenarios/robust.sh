@@ -83,6 +83,51 @@ scenario_focusFollowsMouse() {
   reload_with ""
 }
 
+# The status text without escape sequences and segment separators.
+status_text() { q '.status' | sed 's/\x1b\[[0-9;]*m//g; s/\x1f//g'; }
+status_is() { [ "$(status_text)" = "$1" ]; }
+
+scenario_statusCommand() {
+  begin statusCommand
+  # (The kill pattern must not match this script: hence the odd sleep times.)
+  reload_with '[status]
+  command = "echo one; echo two; exec sleep 3601"'
+  check "the last line is shown" wait_until 3 status_is two
+  check "it runs" pgrep -xf 'sleep 3601'
+  reload_with '[status]
+  command = "echo again; exec sleep 3602"'
+  check "a changed command replaces it" wait_until 3 status_is again
+  check "the old one was ended" [ -z "$(pgrep -xf 'sleep 3601')" ]
+  local pid; pid="$(pgrep -xf 'sleep 3602')"
+  reload_with '[status]
+  command = "echo again; exec sleep 3602"'
+  check "an unchanged one keeps running" [ "$(pgrep -xf 'sleep 3602')" = "$pid" ]
+  kill "$pid"
+  check "it is started again" wait_until 4 pgrep -xf 'sleep 3602'
+
+  # The i3bar protocol; the program writes the click events it gets to a file.
+  cat > "$E2E_RT/blocks.sh" <<'END'
+echo '{"version":1,"click_events":true}'
+echo '['
+echo '[{"full_text":"left","name":"a"},{"full_text":"a wide block on the right","name":"b","instance":"i"}],'
+while read -r line; do echo "$line" >> "$1"; done
+END
+  reload_with "[status]
+  command = \"sh $E2E_RT/blocks.sh $E2E_RT/clicks\""
+  check "blocks are shown" wait_until 3 status_is 'left | a wide block on the right '
+  sleep 0.5
+  shot statusCommand
+  "$INPUT" move $((WIDTH - 60)) $((BAR / 2))
+  "$INPUT" click left
+  check "the click reaches the program" wait_until 3 grep -q '"button":1.*"name":"b","instance":"i"' "$E2E_RT/clicks"
+  check "in the format of i3bar" [ "$(head -1 "$E2E_RT/clicks")" = '[' ]
+  kill -SEGV "$NIMDOW_PID"
+  expect "it is shown again after a crash" '.status | contains("left")'
+  check "and runs only once" [ "$(pgrep -cxf "sh $E2E_RT/blocks.sh $E2E_RT/clicks")" = 1 ]
+  reload_with ""
+  check "without a command there is no text" wait_until 3 status_is ""
+}
+
 scenario_crashRestart() {
   begin crashRestart
   spawn_key super+Return e2e-term 1

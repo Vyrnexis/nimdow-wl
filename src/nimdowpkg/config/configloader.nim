@@ -19,7 +19,7 @@ import
 export options
 export tomlutil.parseHex
 
-const embeddedDefaultConfig = staticRead("../../../config.default.toml")
+const embeddedDefaultConfig* = staticRead("../../../config.default.toml")
   ## Last-resort copy of config.default.toml, used when no config file can be read.
 
 const processActionPrefix = "exec:"
@@ -172,6 +172,8 @@ type
     trayMonitor*: int
     trayIconTheme*: string
     lockCommand*: string
+    ## Prints the status text ([status] command); empty: none.
+    statusCommand*: string
     hotkeyOverlayAtStartup*: bool
     defaultMonitorSettings*: MonitorSettings
     # Specific monitor settings, by number and by output name ("DP-1"); see `settingsFor`.
@@ -694,6 +696,18 @@ proc populateInputSettings*(this: Config, configTable: TomlTable) =
     pointerKeys & @["tap", "disableWhileTyping", "clickMethod", "scrollMethod"]).pointerSettings(true)
   this.input.mouse = section("mouse", pointerKeys & @["leftHanded"]).pointerSettings(false)
 
+proc populateStatusSettings*(this: Config, configTable: TomlTable) =
+  if not configTable.hasKey("status"):
+    return
+  if configTable["status"].kind != TomlValueKind.Table:
+    log "[status] is not a table", lvlWarn
+    return
+  let status = configTable["status"].tableVal
+  for key in status.keys:
+    if key != "command":
+      log "[status]: unknown key \"" & key & "\" ignored", lvlWarn
+  setIfSome this.statusCommand, status.getStr("command")
+
 proc populateKeyComboTable*(this: Config, configTable: TomlTable) =
   ## Reads the user's configuration file and set the keybindings.
   guarded "controls":
@@ -710,6 +724,8 @@ proc load*(this: Config, configTable: TomlTable): bool {.discardable.} =
   ## table, or no key binding was created at all.
   this.populateAppRules(configTable)
   this.populateGeneralSettings(configTable)
+  guarded "status":
+    this.populateStatusSettings(configTable)
   this.populateKeyComboTable(configTable)
   guarded "input settings":
     this.populateInputSettings(configTable)

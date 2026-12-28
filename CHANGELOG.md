@@ -10,6 +10,9 @@
 - An output that returns gets its windows, viewed tags and layout back.
 - `repeat = true` runs a control or program again and again while its key is held. It is on by default for the master
   width and for moving and resizing floating windows.
+- `[status] command` runs a program that prints the status text, and starts it again when it ends. It can print plain
+  lines or use the i3bar protocol, so i3status, i3status-rust, i3blocks and others work, with their click actions. New
+  configs show a clock this way.
 - `focusFollowsMouse` in `[settings]`.
 - `nimdow-wl --help`. Commands report errors and their exit status, and `--dumpState` without a file prints the state.
 - Tray menus taller than the screen scroll. Long labels and tooltips are cut off with an ellipsis.

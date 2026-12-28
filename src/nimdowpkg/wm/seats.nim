@@ -8,11 +8,12 @@ import
   clientlist,
   monitor,
   area,
-  ../bar/statusbar,
+  ../bar/[statusbar, statusreader],
   ../tray/traymenu,
   ../tray/tray,
   ../config/configloader,
   ../config/keys,
+  ../sys/statusprogram,
   ../wl/protocols/[river_window_management_v1, river_xkb_bindings_v1, river_layer_shell_v1]
 
 # ---------------------------------------------------------------------------
@@ -302,6 +303,15 @@ proc handleBarClicks*(this: WindowManager) =
         clicked.clickCord,
         click.button
       )
+    elif regionID > 0 and this.statusProgram != nil and this.statusProgram.text == this.status:
+      # (Not if `--status` replaced the text: its segments are not the program's.)
+      this.statusProgram.click(regionID - 1, BlockClick(
+        button: click.button,
+        x: bar.originX + click.x, y: bar.originY + click.y,
+        outputX: click.x, outputY: bar.originY + click.y - monitor.area.y,
+        relativeX: click.x - clicked.regionCord.x, relativeY: click.y,
+        width: clicked.width, height: monitor.barHeight.int
+      ))
 
 # ---------------------------------------------------------------------------
 # Interactive move/resize

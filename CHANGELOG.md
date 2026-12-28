@@ -10,6 +10,11 @@
 - An output that returns gets its windows, viewed tags and layout back.
 - `repeat = true` runs a control or program again and again while its key is held. It is on by default for the master
   width and for moving and resizing floating windows.
+- `[keys]`: key bindings in one line each (`"super+q" = "destroySelectedWindow"`), on top of built-in defaults. A key can
+  pass an argument (`"super+F1" = "goToTag 1"`). Configs with `[controls]` tables work as before.
+- A saved config is applied at once (Linux).
+- `nimdow-wl --check-config` prints what is wrong with a config.
+- Unknown names in every section of the config are reported, with a suggestion.
 - `[status] command` runs a program that prints the status text, and starts it again when it ends. It can print plain
   lines or use the i3bar protocol, so i3status, i3status-rust, i3blocks and others work, with their click actions. New
   configs show a clock this way.
@@ -24,7 +29,8 @@
 - Programs from `[autostart]` are ended when the session ends.
 - The command line client talks to the instance of its own `WAYLAND_DISPLAY`.
 - Warnings and errors go to standard error.
-- Unknown keys in the `[input.*]` tables and a `*` in the middle of an app rule pattern are reported.
+- `config.default.toml` and the desktop config only set what differs from the defaults.
+- A `*` in the middle of an app rule pattern is reported.
 
 ### Fixed
 

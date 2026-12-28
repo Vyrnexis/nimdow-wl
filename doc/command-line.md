@@ -7,6 +7,7 @@ nimdow-wl                      start nimdow-wl (as the River window manager clie
 nimdow-wl -c, --config <file>  use another config file (exits if it is missing or broken)
 nimdow-wl -v, --version        print version information
 nimdow-wl -h, --help           list the options and controls
+nimdow-wl --check-config [file]   print what is wrong with a config file, without applying it
 nimdow-wl --status "text"      set the status text of the running instance
 nimdow-wl --dumpState [file]   print the running instance's state as JSON, or write it to a file
 ```
@@ -54,7 +55,4 @@ nimdow-wl --dumpState | jq -r '.focused.title'
 
 # Tags with windows on the first monitor
 nimdow-wl --dumpState | jq '[.monitors[0].clients[].tags[]] | unique'
-
-# Reload the config whenever it is saved (inotify-tools)
-while inotifywait -qe close_write ~/.config/nimdow-wl/; do nimdow-wl --reload-config; done
 ```

@@ -4,7 +4,7 @@
 
 ## Finding out what is wrong
 
-- **The config**: `nimdow-wl --reload-config` reloads it and prints its problems.
+- **The config**: `nimdow-wl --check-config` prints its problems.
 - **The state**: `nimdow-wl --dumpState` prints windows, tags, monitors, input devices and more as JSON.
 - **The log**: warnings and errors go to standard error, everything else to standard output. When you start from a
   console, `river -c nimdow-wl > ~/river.log 2>&1` keeps both, along with River's messages. With
@@ -25,8 +25,11 @@ replaced by the built-in default for that session, and a panel shows the error.
 ## Keys and input
 
 **A key binding does nothing.** Press Super+/ to see whether it is in the list. If not, look for its problem with
-`nimdow-wl --reload-config`: a misspelt modifier or control name is reported there. Key names are those of xkb, as
+`nimdow-wl --check-config`: a misspelt modifier or control name is reported there. Key names are those of xkb, as
 shown by `wev`: `Return`, `space`, `comma`, `XF86AudioMute`.
+
+**None of the default keys work.** The config has a `[controls]` table, which replaces all of them, see
+[The older tables](configuration.md#the-older-tables).
 
 **The keyboard layout is wrong.** Set `layout` in `[input.keyboard]`, e.g. `layout = "de"`. If the keymap cannot be
 built, `nimdow-wl --dumpState | jq .input.keymap` says so.

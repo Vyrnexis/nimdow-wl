@@ -138,11 +138,11 @@ if [ "$MODE" = outer ]; then
     else
       echo "PASS riverLog-$phase: no protocol errors" >> "$RESULTS"
     fi
-    # (Tag 99 is asked for by the commands scenario.)
+    # (Tag 99 is asked for by the commands scenario; keysTable saves a broken file.)
     # (nimdow's log also holds the output of spawned alacritty clients, which
     # complain when river goes away.)
     bad_nimdow=$(grep -E 'ERROR|Error:|SIGSEGV|unhandled exception|Traceback|Segmentation' \
-      "$OUT/nimdow-wl-$phase.log" 2>/dev/null | grep -viE 'Broken pipe|ExitFailure|Invalid tag number: 99' || true)
+      "$OUT/nimdow-wl-$phase.log" 2>/dev/null | grep -viE 'Broken pipe|ExitFailure|Invalid tag number: 99|Config not reloaded' || true)
     if [ -n "$bad_nimdow" ]; then
       echo "FAIL nimdowLog-$phase: $(echo "$bad_nimdow" | head -3 | tr '\n' '|')" >> "$RESULTS"
     else
@@ -156,7 +156,7 @@ if [ "$MODE" = outer ]; then
     fullscreen close tagOps order reload input typing dragMove dragResize barClick barScroll \
     clickFocus appRules scratchpad statusBar trayIcons trayClick trayUpdate trayVanish \
     menuOpen menuActivate menuToggle menuDisabled menuSubmenu menuKeyboard menuDismiss menuReopen \
-    trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay commands keyRepeat configProblems focusFollowsMouse statusCommand crashRestart exitSession
+    trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay commands keyRepeat configProblems focusFollowsMouse keysTable statusCommand crashRestart exitSession
   rm -rf "$RT"
 
   echo
@@ -238,7 +238,7 @@ else
            appRules scratchpad statusBar trayIcons trayClick trayUpdate trayVanish \
            menuOpen menuActivate menuToggle menuDisabled menuSubmenu menuKeyboard menuDismiss \
            menuReopen trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay \
-           commands keyRepeat configProblems focusFollowsMouse statusCommand crashRestart; do
+           commands keyRepeat configProblems focusFollowsMouse keysTable statusCommand crashRestart; do
     run "scenario_$s"
   done
   reset

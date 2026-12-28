@@ -1,4 +1,5 @@
 import
+  strutils,
   tables
 
 import ../wl/protocols/river_window_management_v1
@@ -15,6 +16,7 @@ const NoSymbol* = 0'u32
 ## accepted, since a binding would silently lose its modifier.
 const ModifierTable* = {
   "control": RIVER_SEAT_V1_MODIFIERS_CTRL,
+  "ctrl": RIVER_SEAT_V1_MODIFIERS_CTRL,
   "shift": RIVER_SEAT_V1_MODIFIERS_SHIFT,
   "alt": RIVER_SEAT_V1_MODIFIERS_MOD1,
   "super": RIVER_SEAT_V1_MODIFIERS_MOD4,
@@ -35,8 +37,18 @@ proc toKeysym*(key: string): Keysym =
   ## `exclam`) and requires the modifiers to match exactly. So letters must be
   ## lowercase: a config key "R" (keysym `R`, shift level) could never match.
   ## This holds for any cased keysym, not only ASCII ("Adiaeresis" is lowered too).
-  result = xkb_keysym_from_name(key.cstring, 0)
+  ##
+  ## Also takes punctuation itself ("/" for "slash"), "Enter" and "Esc".
+  let name =
+    case key.toLowerAscii
+    of "enter": "Return"
+    of "esc": "Escape"
+    else: key
+  if name.len == 1 and name[0] in {'!' .. '~'}:
+    # The keysym of a printable ASCII character is its code.
+    return xkb_keysym_to_lower(name[0].Keysym)
+  result = xkb_keysym_from_name(name.cstring, 0)
   if result == NoSymbol:
     # "return" for "Return" and the like.
-    result = xkb_keysym_from_name(key.cstring, XKB_KEYSYM_CASE_INSENSITIVE)
+    result = xkb_keysym_from_name(name.cstring, XKB_KEYSYM_CASE_INSENSITIVE)
   result = xkb_keysym_to_lower(result)

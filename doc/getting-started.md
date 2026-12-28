@@ -62,17 +62,15 @@ borderColorFocused = "#ff8000"
 focusFollowsMouse = true
 ```
 
-Then press Super+Shift+R. If there is a mistake in the file, a panel says what is wrong. A file that cannot be read
-at all is not applied, so you do not lose your key bindings.
+Save the file, and the change is there (on FreeBSD press Super+Shift+R). If there is a mistake in the file, a panel says
+what is wrong. A file that cannot be read at all is not applied, so you do not lose your key bindings.
 
-To bind a key to a program, add:
+To bind a key to a program, add it to the `[keys]` table. The same table changes what the other keys do:
 
 ```toml
-[[startProcess]]
-command = "thunar"
-description = "File manager"
-keys = [ "e" ]
-modifiers = [ "super" ]
+[keys]
+"super+e" = { run = "thunar", description = "File manager" }
+"super+q" = "destroySelectedWindow"
 ```
 
 To start a program at login, add it to the list in `[autostart]`:

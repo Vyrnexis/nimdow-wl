@@ -13,7 +13,8 @@
 - [Key bindings overlay](#key-bindings-overlay)
 - [Other programs](#other-programs)
 
-`config.default.toml` (installed to `/usr/share/nimdow-wl/`) is a complete file with comments to copy from.
+The config you get at the first start lists every option: lines starting with `#` show the defaults. After an update,
+look for new ones in `/usr/share/nimdow-wl/config.default.toml`, or below.
 
 ## Config file
 
@@ -26,7 +27,7 @@ nimdow-wl uses the first of these:
 
 If your own file (2) does not exist yet, 3 or 4 is copied there at startup. An existing file is never overwritten.
 
-Only what differs from the defaults has to be in the file.
+Only what differs from the defaults has to be in effect: remove the `#` of a line to change it.
 
 **Reloading.** On Linux a saved file is applied at once. Super+Shift+R or `nimdow-wl --reload-config` does it by hand. A
 file with a syntax error, or without any key binding, is not applied and the running config stays. Master counts and

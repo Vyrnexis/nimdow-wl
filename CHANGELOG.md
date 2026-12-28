@@ -32,7 +32,7 @@
 - Programs from `[autostart]` are ended when the session ends.
 - The command line client talks to the instance of its own `WAYLAND_DISPLAY`.
 - Warnings and errors go to standard error.
-- `config.default.toml` and the desktop config only set what differs from the defaults.
+- `config.default.toml` and the desktop config list every option, with the defaults commented out.
 - A `*` in the middle of an app rule pattern is reported.
 
 ### Fixed

@@ -1,16 +1,44 @@
 # nimdow-wl desktop defaults (installed to /etc/xdg/nimdow-wl/config.toml and copied to
 # ~/.config/nimdow-wl/config.toml on first login; edit that copy: saved changes apply at once).
-# Only what differs from nimdow-wl's defaults is in here. `nimdow-wl --check-config` prints mistakes.
+# Every option is in here: the lines starting with "#" show the defaults of those that are not set.
+# `nimdow-wl --check-config` prints mistakes. More about each option: doc/configuration.md.
 
-# App rules: all keys are described in /usr/share/nimdow-wl/config.default.toml.
+# App rules: the first [[appRule]] whose class, instance and title all match applies when
+# a window is first placed. class and instance are both matched against the window's
+# app_id. Matching is exact and case-sensitive; a leading and/or trailing * matches a
+# suffix, prefix or substring ("*term", "foot*", "*foo*"). An empty or missing field
+# matches everything.
+# Keys: class, instance, title (match), monitor (1 = first, or an output name such as
+#       "DP-1"), tags (list of 1-9),
+#       state ("normal", "floating", "fullscreen"),
+#       x, y, width, height (pixels; only with state = "floating". x and y are relative
+#       to the output's top-left corner and clamped into the usable area; without
+#       x and y the window is centered; a missing width or height keeps its own size).
+# Example:
+# [[appRule]]
+# class = "foot"
+# title = "foot*"
+# monitor = 1
+# tags = [ 1, 4, 7 ]
+# state = "floating"
+# width = 800
+# height = 500
+
 [[appRule]]
 class = "nimlaunch"
 title = "nimlaunch"
 state = "floating"
 
-# Key bindings that differ from the defaults, which are listed in
-# /usr/share/nimdow-wl/config.default.toml (super+/ shows all of them).
-# "none" turns a default off.
+# Key bindings: "modifiers+key" = what it does, which is one of
+#   "goToTag 1"                a control, with its argument if it takes one
+#   { run = "firefox" }        a program (a command for sh)
+#   "none"                     nothing: turns a default binding off
+# Modifiers: super, shift, ctrl, alt. Keys have the names that `wev` shows; "1..9" is all
+# of these number keys. A program can also have
+#   description = "Browser"    shown in the list of key bindings (super+/)
+#   repeat = true              runs again and again while the key is held
+#   whileLocked = true         also works while the session is locked
+# and { control = "focusNext", repeat = true } sets repeat for a control.
 [keys]
 "super+q" = "destroySelectedWindow"
 "super+shift+q" = "none"
@@ -28,6 +56,70 @@ state = "floating"
 
 # Select a region and copy the screenshot to the clipboard
 "Print" = { run = "sh -c 'grim -g \"$(slurp)\" - | wl-copy'", description = "Screenshot region to clipboard" }
+
+# The default bindings (without super+shift+q, which is changed above):
+#"super+j" = "focusNext"
+#"super+k" = "focusPrevious"
+#"super+shift+j" = "moveWindowNext"
+#"super+shift+k" = "moveWindowPrevious"
+#"super+ctrl+Left" = "focusLeft"
+#"super+ctrl+Right" = "focusRight"
+#"super+ctrl+Up" = "focusUp"
+#"super+ctrl+Down" = "focusDown"
+#"super+ctrl+shift+Left" = "moveWindowLeft"
+#"super+ctrl+shift+Right" = "moveWindowRight"
+#"super+ctrl+shift+Up" = "moveWindowUp"
+#"super+ctrl+shift+Down" = "moveWindowDown"
+#"super+f" = "toggleFullscreen"
+
+#"super+space" = "toggleFloating"
+#"super+c" = "centerFloating"
+#"super+ctrl+h" = "moveFloatingLeft"
+#"super+ctrl+j" = "moveFloatingDown"
+#"super+ctrl+k" = "moveFloatingUp"
+#"super+ctrl+l" = "moveFloatingRight"
+#"super+ctrl+shift+h" = "resizeFloatingNarrower"
+#"super+ctrl+shift+j" = "resizeFloatingTaller"
+#"super+ctrl+shift+k" = "resizeFloatingShorter"
+#"super+ctrl+shift+l" = "resizeFloatingWider"
+
+#"super+1..9" = "goToTag"
+#"super+shift+1..9" = "moveWindowToTag"
+#"super+ctrl+1..9" = "toggleTagView"
+#"super+ctrl+shift+1..9" = "toggleWindowTag"
+#"super+Left" = "goToLeftTag"
+#"super+Right" = "goToRightTag"
+#"super+w" = "goToPreviousTag"
+#"super+shift+Left" = "moveWindowToLeftTag"
+#"super+shift+Right" = "moveWindowToRightTag"
+#"super+shift+w" = "moveWindowToPreviousTag"
+
+#"super+z" = "increaseMasterCount"
+#"super+x" = "decreaseMasterCount"
+#"super+l" = "increaseMasterWidth"
+#"super+h" = "decreaseMasterWidth"
+#"super+r" = "rotateClients"
+#"super+b" = "toggleStatusBar"
+
+#"super+t" = "toggleLayout"
+#"super+bracketleft" = "stackWindowLeft"
+#"super+bracketright" = "stackWindowRight"
+#"super+v" = "cycleColumnWidth"
+#"super+m" = "toggleColumnFullWidth"
+#"super+shift+c" = "centerColumn"
+
+#"super+comma" = "focusPreviousMonitor"
+#"super+period" = "focusNextMonitor"
+#"super+shift+comma" = "moveWindowToPreviousMonitor"
+#"super+shift+period" = "moveWindowToNextMonitor"
+
+#"super+shift+s" = "moveWindowToScratchpad"
+#"super+s" = "popScratchpad"
+
+#"super+slash" = "toggleHotkeyOverlay"
+#"super+Escape" = "lockSession"
+#"super+shift+r" = "reloadConfig"
+#"ctrl+alt+Delete" = "exitSession"
 
 # --- nimdow-wl-status click regions (%7 = button: 1 left, 3 right, 4/5 scroll; see man nimdow-wl) ---
 # Regions follow the segment order in ~/.config/nimdow-wl/status.toml: 1 updates, 2 weather, 3 memory,
@@ -98,6 +190,12 @@ exec = [
   gapSize = 8
   outerGap = 0
   resizeStep = 10
+  # Scrolling layout (see the monitor settings below): the widths in percent that super+v goes
+  # through, whether the focused column is always in the middle, and how long a movement takes
+  # in milliseconds (0: no animation).
+  #columnWidthPresets = [ 33, 50, 67 ]
+  #centerFocusedColumn = false
+  #animationDuration = 150
   # Floating windows: size (% of the usable area) of a tiled window made floating,
   # and pixels per keyboard move/resize step
   floatingWidth = 50
@@ -107,18 +205,53 @@ exec = [
   scratchpadWidth = 500
   scratchpadHeight = 300
   # General settings
+  #lockCommand = "swaylock -f -c 282828"
   loggingEnabled = false
   reverseTagScrolling = false
+  # Focus a window when the pointer moves onto it.
+  #focusFollowsMouse = false
   # The modifier held for moving and resizing windows with the mouse
   # (valid names: control, shift, alt, super, mod1, mod3, mod4, mod5).
   modKey = "super"
 
-# Input devices: all keys (keyboard layout, scrolling, ...) are listed in
-# /usr/share/nimdow-wl/config.default.toml.
-[input.touchpad]
-  tap = true
+# Input devices. Every key is optional: a key that is not set leaves the compositor's
+# or libinput's default alone, so without this section nothing changes.
+# Invalid values are logged and ignored. Settings apply at startup, when a device is
+# plugged in and on config reload; a key removed later keeps its value until River
+# restarts (or the device is replugged).
+# Needs River 0.5 (river_input_manager_v1, river_xkb_config_v1, river_libinput_config_v1).
 
-# Monitors (more options: /usr/share/nimdow-wl/config.default.toml).
+[input.keyboard]
+  # The xkb keymap is built from layout, variant, options and model (as in setxkbmap -rules evdev).
+  # It is built when at least one of these four is set; the others use xkbcommon's defaults.
+  #layout = "us"               # one or more layouts, e.g. "us,de"
+  #variant = ""                # one per layout, e.g. "dvorak," (empty entries: the layout's default)
+  #options = ""                # e.g. "caps:escape,grp:alt_shift_toggle"
+  #model = ""                  # e.g. "pc105"
+  # Key repeat. If only one is set, the other one is River's default (25 and 600).
+  #repeatRate = 25             # keys per second, 0 turns repeating off
+  #repeatDelay = 600           # milliseconds before the repeat starts
+  #numlock = true              # num lock state on all keyboards (also after a keymap change)
+
+# Touchpads: libinput devices that support tap-to-click. A setting is only sent when the
+# device reports that it supports it.
+[input.touchpad]
+  tap = true                  # tap to click
+  #naturalScroll = false       # content follows the fingers
+  #disableWhileTyping = true   # ignore the touchpad while typing
+  #accelSpeed = 0.0            # -1.0 (slowest) to 1.0 (fastest)
+  #accelProfile = "adaptive"   # adaptive | flat
+  #clickMethod = "clickfinger" # clickfinger (1/2/3 fingers = left/right/middle) | buttonareas
+  #scrollMethod = "twofinger"  # twofinger | edge | none
+
+# Mice: the other libinput pointer devices.
+[input.mouse]
+  #naturalScroll = false
+  #accelSpeed = 0.0            # -1.0 to 1.0
+  #accelProfile = "flat"       # adaptive | flat
+  #leftHanded = false          # swap the left and right buttons
+
+# Monitors: tag settings for all of them ("default"), or for one by position or name.
 # Tags: Nerd Font numeric boxes (nf-md-numeric_N_box)
 [monitors]
   [monitors.default.tags]
@@ -131,3 +264,12 @@ exec = [
   7.displayString = "󰎶"  # numeric-7-box
   8.displayString = "󰎹"  # numeric-8-box
   9.displayString = "󰎼"  # numeric-9-box
+  # For one tag, or "all" of them:
+  # all.numMasterWindows = 2
+  # all.defaultMasterWidthPercentage = 60
+  # Tag 3 scrolls instead: windows in columns on an endless strip, new ones 60% wide (super+t switches).
+  # 3.layout = "scrolling"
+  # 3.columnWidthPercentage = 60
+
+  # [monitors.DP-1.tags]
+  # 2.displayString = "two"

@@ -922,6 +922,17 @@ describe "Screen lock config":
 
 describe "Desktop package config":
 
+  it "shows every option of config.default.toml":
+    # Users get a copy of this file, and find out from it what can be set.
+    let text = readFile(currentSourcePath().parentDir / ".." / ".." / ".." / "packaging" / "desktop" / "config.toml")
+    var missing: seq[string]
+    for line in embeddedDefaultConfig.splitLines:
+      let content = line.strip(chars = {'#', ' '})
+      let name = content.split(" = ")[0]
+      if " = " in content and ' ' notin name and name != "\"super+p\"" and name & " = " notin text:
+        missing.add name
+    assert missing.len == 0, $missing
+
   it "parses and wires the desktop programs":
     let text = readFile(currentSourcePath().parentDir / ".." / ".." / ".." / "packaging" / "desktop" / "config.toml")
     let table = parseConfig(text)

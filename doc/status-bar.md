@@ -5,6 +5,22 @@
 The bar shows the tags on the left, the focused window's title in the center and the status text and tray icons on
 the right. It is rendered at the output's (fractional) scale.
 
+It can also be at the bottom of the screen, have a menu button, and show a button for each window instead of the title:
+
+```toml
+[settings]
+barPosition = "bottom"
+barMenuCommand = "fuzzel"
+barWindowList = true
+barButtonColor = "#3a3c4e"
+barActiveColor = "#44475a"
+```
+
+![The bar at the bottom, with a menu button and the window list](screenshot-bar.png)
+
+See [Bar layout](configuration.md#bar-layout) for these settings, and [Settings](configuration.md#settings) for the
+height, fonts and colours.
+
 ## Status text
 
 nimdow-wl shows what another program prints. Which one is up to you: a one-line shell command, your own script, or a
@@ -94,9 +110,9 @@ separate click region (see below).
 
 A `[[startProcess]]` with `clickRegion = N` (and no `keys`) runs its command when region N is clicked:
 
-- region 0 is the window title;
+- region 0 is the window title (nothing with `barWindowList`);
 - regions 1, 2, ... are the status segments (or i3bar blocks), left to right;
-- tags are not regions.
+- tags, the menu button and the buttons of the window list are not regions.
 
 For example, a click on the clock opens a calendar, and scrolling over the volume changes it:
 

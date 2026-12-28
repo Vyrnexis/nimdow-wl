@@ -39,7 +39,7 @@ As for all tag settings, `[monitors.DP-1.tags]` does it for one monitor. Each ta
 | Super+Ctrl+Shift+Up, Down | `moveWindowUp`, `moveWindowDown` | Moves the window within its column |
 
 Scrolling with the mouse wheel over the window title on the bar also goes from column to column, unless there is a
-`clickRegion = 0`.
+`clickRegion = 0`. With `barWindowList` it does so over the window buttons.
 
 ## Columns
 

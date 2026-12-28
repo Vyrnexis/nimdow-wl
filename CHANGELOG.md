@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.0 (unreleased)
+
+### Added
+
+- `barPosition = "bottom"` puts the bar at the bottom of the screen.
+- `barMenuCommand` adds a button at the left of the bar that runs a command, e.g. a launcher. It shows the PNG
+  `barMenuIcon` or the text `barMenuLabel`.
+- `barWindowList = true` shows the windows of the viewed tags as buttons instead of the title. A click focuses a window,
+  and in the scrolling layout the mouse wheel goes from column to column. `barWindowButtonWidth` sets their width.
+- `barButtonColor` and `barActiveColor` draw rounded backgrounds behind the buttons, the viewed tags and the focused
+  window.
+- Build option `-d:tagCount=N` for fewer than nine tags.
+
+All of these were contributed by [@lf-araujo](https://github.com/lf-araujo) (#2, #3). The bar settings are off by default.
+
 ## 0.9.0 (2026-12-28)
 
 ### Added

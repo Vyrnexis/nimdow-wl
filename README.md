@@ -9,6 +9,11 @@ reads the input devices, nimdow-wl decides where windows go. It is a Wayland por
 
 ![nimdow-wl with the desktop package: Gruvbox bar, nimdow-wl-status and the Reverie wallpaper](doc/screenshot.jpg)
 
+The bar can also be at the bottom, with a menu button and a button for each window
+([Bar layout](doc/configuration.md#bar-layout)):
+
+![Three tiled windows, with the bar at the bottom: menu button, tags, window list and clock](doc/screenshot-bar.png)
+
 ## Features
 
 - **Tiling** in the style of dwm: a master area and a stack, nine tags per monitor, floating and fullscreen windows,

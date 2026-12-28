@@ -135,6 +135,12 @@ scenario_statusCommand() {
   check "an unchanged one keeps running" [ "$(pgrep -xf 'sleep 3602')" = "$pid" ]
   kill "$pid"
   check "it is started again" wait_until 4 pgrep -xf 'sleep 3602'
+  reload_with '[status]
+  command = "trap \"\" TERM; echo stubborn; exec 1>&-; while :; do sleep 3603; done"'
+  check "one that ended its output is started again" wait_until 4 status_is stubborn
+  sleep 4
+  check "and does not pile up when it ignores SIGTERM" [ "$(pgrep -cf '^sh -c trap .*sleep 3603')" -le 1 ]
+  local stubborn; stubborn="$(pgrep -f '^sh -c trap .*sleep 3603')"
 
   # The i3bar protocol; the program writes the click events it gets to a file.
   cat > "$E2E_RT/blocks.sh" <<'END'
@@ -157,6 +163,8 @@ END
   check "and runs only once" [ "$(pgrep -cxf "sh $E2E_RT/blocks.sh $E2E_RT/clicks")" = 1 ]
   reload_with ""
   check "without a command there is no text" wait_until 3 status_is ""
+  # (The last one is only killed before a restart, which did not come.)
+  [ -z "$stubborn" ] || kill -KILL -- $(printf -- '-%s ' $stubborn) 2>/dev/null
 }
 
 scenario_crashRestart() {

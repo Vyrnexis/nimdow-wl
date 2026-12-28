@@ -81,15 +81,19 @@ proc renderBlocks(this: var StatusReader, update: JsonNode): string =
 
 proc feedLines(this: var StatusReader): Option[string] =
   ## The last complete line; a header line switches to the i3bar protocol.
+  var start = 0
+  # What was read is removed once at the end: line by line it would take
+  # quadratic time.
+  defer:
+    this.pending = this.pending.substr(start)
+    this.pos = if this.mode == rmBlocks: 0 else: this.pending.len
   while true:
-    let stop = this.pending.find('\n', this.pos)
+    let stop = this.pending.find('\n', max(start, this.pos))
     if stop < 0:
-      this.pos = this.pending.len
       return
-    var line = this.pending[0 ..< stop]
+    var line = this.pending[start ..< stop]
     line.removeSuffix '\r'
-    this.pending.delete 0 .. stop
-    this.pos = 0
+    start = stop + 1
     if this.mode == rmStart:
       this.mode = rmText
       if line.startsWith('{'):

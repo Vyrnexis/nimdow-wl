@@ -928,7 +928,9 @@ describe "Desktop package config":
     var missing: seq[string]
     for line in embeddedDefaultConfig.splitLines:
       let content = line.strip(chars = {'#', ' '})
-      let name = content.split(" = ")[0]
+      var name = content.split(" = ")[0]
+      if not name.startsWith('"'):
+        name = name.split('.')[^1] # Tag settings: for any tag.
       if " = " in content and ' ' notin name and name != "\"super+p\"" and name & " = " notin text:
         missing.add name
     assert missing.len == 0, $missing

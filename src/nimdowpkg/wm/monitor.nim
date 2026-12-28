@@ -83,8 +83,8 @@ proc newMonitor*(
 
   result.applyScrollSettings()
 
-  # Select the 2nd tag as the previous tag.
-  result.previousTagID = result.taggedClients.tags[1].id
+  # Select the 2nd tag as the previous tag (there may be only one, see `tagCount`).
+  result.previousTagID = min(2, tagCount)
 
   result.taggedClients.selectedTags = initOrderedSet[TagID](tagCount)
   result.taggedClients.selectedTags.incl(1)

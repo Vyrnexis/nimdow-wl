@@ -4,6 +4,9 @@
 
 ### Added
 
+- A scrolling layout in the style of niri, per tag: `layout = "scrolling"` or Super+T. Columns keep their width and the
+  view glides to the focused one.
+- `focusLeft`, `focusRight`, `focusUp`, `focusDown` and `moveWindowLeft` etc., in both layouts.
 - nimdow-wl restarts itself after a crash and picks up the open windows. `NIMDOW_NO_RESTART=1` turns this off.
 - Problems in the config are shown in a panel after a start or reload, and printed by `nimdow-wl --reload-config`.
 - Monitors can be named in `[monitors.DP-1.tags]` and in app rules (`monitor = "DP-1"`).

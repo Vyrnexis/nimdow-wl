@@ -258,8 +258,9 @@ proc assignUnassigned*(this: WindowManager) =
         of wsNormal:
           discard
 
+      # Before it is laid out: a dialog must not make a scrolling layout move.
+      this.applyHints(client, nil)
       monitor.addClient(client, rule == nil or rule.tagIDs.len == 0)
-      this.applyHints(client, monitor)
       if client.isFloating:
         client.centerIfAtOrigin(monitor)
       if client.isFullscreen:

@@ -12,7 +12,8 @@ import
   config/keys,
   sys/logger,
   wm/clientlist,
-  wm/commands
+  wm/commands,
+  wm/tags
 
 proc noop(keyCombo: KeyCombo) = discard
 
@@ -239,6 +240,32 @@ describe "[keys] table":
     for (keys, control) in builtInKeys:
       builtIn.add "\"" & keys & "\" = \"" & control & "\""
     assert listed == builtIn
+
+describe "Scrolling layout config":
+
+  it "reads the layout of tags and the settings":
+    let config = keysConfig """
+    [settings]
+    columnWidthPresets = [ 25, 100 ]
+    centerFocusedColumn = true
+    animationDuration = 0
+    [monitors.default.tags]
+    all.columnWidthPercentage = 60
+    3.layout = "Scrolling"
+    """
+    let settings = config.defaultMonitorSettings
+    assert settings.layoutSettings.columnWidthPresets == @[25, 100]
+    assert settings.layoutSettings.centerFocusedColumn and settings.layoutSettings.animationDuration == 0
+    assert settings.tagSettings[3].layout == lkScrolling and settings.tagSettings[2].layout == lkMaster
+    assert settings.tagSettings[2].columnWidthPercentage == 60
+
+  it "reports bad values and keeps the defaults":
+    for toml in ["[settings]\ncolumnWidthPresets = [ 5 ]", "[settings]\ncolumnWidthPresets = 50",
+        "[settings]\ncolumnWidthPresets = [ \"a\" ]", "[monitors.default.tags]\n1.layout = \"tabs\""]:
+      assert problemsOf(toml).len == 1, toml
+      let settings = keysConfig(toml).defaultMonitorSettings
+      assert settings.layoutSettings.columnWidthPresets == @[33, 50, 67]
+      assert settings.tagSettings[1].layout == lkMaster
 
 describe "Unknown names":
 

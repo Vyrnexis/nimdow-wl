@@ -303,6 +303,10 @@ proc handleBarClicks*(this: WindowManager) =
         clicked.clickCord,
         click.button
       )
+    elif regionID == 0 and click.button in 4 .. 5:
+      # Scrolling over the title moves along the columns.
+      if monitor.scrollLayout != nil:
+        monitor.focusDirection(if click.button == 4: dirLeft else: dirRight)
     elif regionID > 0 and this.statusProgram != nil and this.statusProgram.text == this.status:
       # (Not if `--status` replaced the text: its segments are not the program's.)
       this.statusProgram.click(regionID - 1, BlockClick(
@@ -362,6 +366,22 @@ proc manageSeatOp*(this: WindowManager, seat: Seat) =
   let monitor = this.monitorOf(client)
   if monitor == nil:
     seat.endSeatOp()
+    return
+
+  let scroll = monitor.scrollLayout
+  if seat.op == prResize and scroll != nil and client.isTiled:
+    # Resizes the column; the client stays in the layout.
+    if seat.opDx != 0 or seat.opStarted:
+      if not seat.opStarted:
+        seat.opStarted = true
+        seat.opStart = client.area
+      let
+        toLeft = (seat.opEdges and RIVER_WINDOW_V1_EDGES_LEFT) != 0
+        width = seat.opStart.width.int + client.borderWidth.int * 2
+      scroll.setColumnPixels(client, width + (if toLeft: -seat.opDx.int else: seat.opDx.int))
+      monitor.doLayout()
+    if seat.opRelease:
+      seat.endSeatOp()
     return
 
   if not seat.opStarted and (seat.opDx != 0 or seat.opDy != 0):

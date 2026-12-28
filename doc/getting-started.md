@@ -39,6 +39,11 @@ Super+Shift+3 moves the focused window there. Super+W goes back to the tag you c
 Tags can do a little more. A window may be on several tags (Super+Ctrl+Shift+3 adds or removes one), and you can look at
 several tags at once (Super+Ctrl+3).
 
+## Or let them scroll
+
+Super+T gives the tag you are on another layout: windows in columns next to each other, that keep their size and scroll
+in and out of view as you move. See [Scrolling layout](scrolling.md).
+
 ## Floating windows
 
 Super+Space takes a window out of the layout, and puts it back. Dialogs float by themselves.

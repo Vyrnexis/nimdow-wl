@@ -54,6 +54,9 @@ All of these go into the `[settings]` table. Sizes are in logical pixels. Colour
 | `resizeStep` | `10` | Pixels per step of `increaseMasterWidth` and `decreaseMasterWidth` |
 | `floatingWidth`, `floatingHeight` | `50` | Size of a tiled window made floating, in percent of the usable area (10 to 100) |
 | `floatingStep` | `40` | Pixels per step when moving or resizing a floating window with keys |
+| `columnWidthPresets` | `[ 33, 50, 67 ]` | [Scrolling layout](scrolling.md): widths in percent for `cycleColumnWidth` |
+| `centerFocusedColumn` | `false` | Scrolling layout: keep the focused column in the middle |
+| `animationDuration` | `150` | Scrolling layout: milliseconds a movement takes, `0` for none |
 | `scratchpadWidth`, `scratchpadHeight` | `500`, `300` | Size of a window from the scratchpad |
 
 **Focus and mouse**
@@ -125,7 +128,7 @@ A control is one of those in [Controls](controls.md). To set its `repeat`, write
 | --- | --- |
 | `run` | The command |
 | `description` | Shown in the key bindings overlay instead of the command |
-| `repeat` | Run again and again while the key is held, at the keyboard's repeat rate. For controls it is on by default for the master width and for moving and resizing floating windows. |
+| `repeat` | Run again and again while the key is held, at the keyboard's repeat rate. For controls it is on by default for the master width, `focusLeft`, `focusRight` and for moving and resizing floating windows. |
 | `whileLocked` | Also works while the session is locked |
 
 An entry with many options can also be a table of its own:
@@ -202,6 +205,8 @@ all.numMasterWindows = 2
 | `displayString` | the number | Label on the bar |
 | `numMasterWindows` | `1` | Windows in the master area |
 | `defaultMasterWidthPercentage` | `50` | Width of the master area (10 to 90) |
+| `layout` | `"master"` | `"master"` or `"scrolling"`, see [Scrolling layout](scrolling.md) |
+| `columnWidthPercentage` | `50` | Width of new columns in the scrolling layout (10 to 100) |
 
 `all` stands for every tag of the monitor. A monitor starts from `default` and adds its own settings; settings by name
 win over those by position. `nimdow-wl --dumpState | jq '.monitors[].name'` prints the names.

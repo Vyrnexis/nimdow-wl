@@ -7,6 +7,14 @@ const builtInKeys*: seq[tuple[keys, control: string]] = @{
   "super+k": "focusPrevious",
   "super+shift+j": "moveWindowNext",
   "super+shift+k": "moveWindowPrevious",
+  "super+ctrl+Left": "focusLeft",
+  "super+ctrl+Right": "focusRight",
+  "super+ctrl+Up": "focusUp",
+  "super+ctrl+Down": "focusDown",
+  "super+ctrl+shift+Left": "moveWindowLeft",
+  "super+ctrl+shift+Right": "moveWindowRight",
+  "super+ctrl+shift+Up": "moveWindowUp",
+  "super+ctrl+shift+Down": "moveWindowDown",
   "super+f": "toggleFullscreen",
   "super+shift+q": "destroySelectedWindow",
 
@@ -38,6 +46,13 @@ const builtInKeys*: seq[tuple[keys, control: string]] = @{
   "super+h": "decreaseMasterWidth",
   "super+r": "rotateClients",
   "super+b": "toggleStatusBar",
+
+  "super+t": "toggleLayout",
+  "super+bracketleft": "stackWindowLeft",
+  "super+bracketright": "stackWindowRight",
+  "super+v": "cycleColumnWidth",
+  "super+m": "toggleColumnFullWidth",
+  "super+shift+c": "centerColumn",
 
   "super+comma": "focusPreviousMonitor",
   "super+period": "focusNextMonitor",

@@ -318,6 +318,37 @@ Decreases the width of the master window.
 Rotate clients clockwise, making the last window master
 .
 .TP
+.BR --toggle-layout
+Switches the viewed tag between the master and stack layout and the scrolling layout.
+.
+.TP
+.BR --focus-left ", " --focus-right ", " --focus-up ", " --focus-down
+Focuses the window in that direction.
+.
+.TP
+.BR --move-window-left ", " --move-window-right ", " --move-window-up ", " --move-window-down
+Swaps the window with the one in that direction.
+In the scrolling layout, left and right move the whole column.
+.
+.TP
+.BR --stack-window-left ", " --stack-window-right
+Scrolling layout: puts the window into the column on that side,
+or, if it shares a column, into one of its own.
+.
+.TP
+.BR --cycle-column-width
+Scrolling layout: the next width of
+.BR columnWidthPresets .
+.
+.TP
+.BR --toggle-column-full-width
+Scrolling layout: the full width, and back.
+.
+.TP
+.BR --center-column
+Scrolling layout: puts the column in the middle of the screen.
+.
+.TP
 .BR --move-window-to-scratchpad
 Moves the selected window to the scratchpad.
 .

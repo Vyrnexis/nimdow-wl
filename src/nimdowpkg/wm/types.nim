@@ -130,6 +130,10 @@ type
     ## The combo repeating while its key is held, and when it runs next.
     heldCombo*: Option[KeyCombo]
     heldDue*: MonoTime
+    ## Windows are gliding to their places (scrolling layout), and when the next
+    ## step is due.
+    gliding*: bool
+    glideDue*: MonoTime
     bindingsDirty*: bool
     ## The session is locked (ext-session-lock): the bindings are disabled,
     ## except the `whileLocked` ones. `lockApplied` is what the bindings show.

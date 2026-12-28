@@ -28,6 +28,9 @@ proc clientJson(client: Client, focused: Client): JsonNode =
     "y": client.y,
     "width": client.width.int,
     "height": client.height.int,
+    "offscreen": client.offscreen,
+    "clipped": client.sentClip.width > 0,
+    "drawnX": client.drawn.x,
     "reportedWidth": client.reportedWidth,
     "reportedHeight": client.reportedHeight
   }
@@ -55,6 +58,13 @@ proc stateJson*(this: WindowManager): string =
           "hasIcon": region.hasIcon, "icon": if item != nil: item.iconDesc else: "",
           "x": region.x, "width": region.width
         }
+    var columns = newJArray()
+    if monitor.scrollLayout != nil:
+      for column in monitor.scrollLayout.columns:
+        var titles: seq[string]
+        for client in column.clients:
+          titles.add client.title
+        columns.add %titles
     monitors.add %*{
       "id": monitor.id.int,
       "name": monitor.name,
@@ -71,6 +81,8 @@ proc stateJson*(this: WindowManager): string =
       "barVisible": monitor.statusBar != nil and monitor.isStatusBarEnabled,
       "barHeight": monitor.barHeight.int,
       "tray": trayJson,
+      "layout": (if monitor.scrollLayout != nil: "scrolling" else: "master"),
+      "columns": columns,
       "clients": clients
     }
   var scratch = newJArray()

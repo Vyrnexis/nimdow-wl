@@ -62,3 +62,21 @@ Tests the AUR packages on a clean system: it pacstraps a minimal Arch into a thr
 installs `nimdow-wl-desktop-git` with paru as a new user, boots the container and runs the desktop headless. It checks
 the first-run config, autostart, session targets, portal and logout. Results go to `/var/tmp/nimdow-wl-test-result`.
 It needs about 2 GB of disk and network access.
+
+## Making a release
+
+1. Write the changes in `CHANGELOG.md` under `## X.Y.Z (unreleased)`. They become the release notes.
+2. Run the end-to-end tests: `nimble e2e`.
+3. Commit and push, then try it with `-n`, which publishes nothing:
+
+```sh
+bash tools/release.sh -n X.Y.Z
+bash tools/release.sh X.Y.Z
+```
+
+The script sets the version, runs the unit tests, builds the Arch packages and checks what they contain. It then asks
+before it publishes anything: it pushes `main`, waits for the CI, tags the version, creates the GitHub release and
+pushes to the AUR. If it stops halfway, run the same command again.
+
+`bash tools/release.sh aur` only updates the AUR package to the current `main`, e.g. after a packaging change. paru and
+yay do not offer an update until this is done.

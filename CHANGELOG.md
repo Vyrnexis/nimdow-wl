@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- On a busy machine a command could fail with "malformed command", because nimdow-wl waited only 20 ms for it. It now
+  receives commands in the background, and a slow client does not hold it up either.
+
 ## 0.11.0 (2026-12-28)
 
 ### Added

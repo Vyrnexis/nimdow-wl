@@ -12,6 +12,7 @@ import
   nimdowpkg/config/configloader,
   nimdowpkg/ipc/cli,
   nimdowpkg/ipc/ipc,
+  nimdowpkg/ipc/incoming,
   nimdowpkg/ipc/subscribers,
   nimdowpkg/wm/commands,
   nimdowpkg/sys/spawn,
@@ -47,20 +48,22 @@ proc handleCommand(message: string, windowmanager: WindowManager): tuple[ok: boo
       windowmanager.runIpcAction(command.get, arg)
   (problems.len == 0, problems.join("\n"))
 
-proc serveClient(
-  ipcSocket: Socket, windowmanager: WindowManager, subscribers: var Subscribers
-) =
-  ## Handles one command of the command line client. Whatever goes wrong in
-  ## there must not take the window manager down.
+proc acceptClient(ipcSocket: Socket, incoming: var Incoming, selector: Selector[int]) =
   var client: Socket
   try:
     ipcSocket.accept(client, flags = {})
   except CatchableError:
     # The client went away (or nothing is pending after all).
     return
+  incoming.add(client, selector)
+
+proc serveClient(
+  client: Socket, message: string, windowmanager: WindowManager, subscribers: var Subscribers
+) =
+  ## Handles one command of the command line client. Whatever goes wrong in
+  ## there must not take the window manager down.
   var keepOpen = false
   try:
-    let message = client.recvMessage()
     if message == subscribeMessage:
       keepOpen = client.startStream()
       if keepOpen:
@@ -137,6 +140,7 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
     # The output of the [status] command (-1 as above).
     statusFd = -1
     subscribers: Subscribers
+    incoming: Incoming
 
   while not quitRequested:
     # Standard libwayland read protocol: dispatch whatever is queued, flush our
@@ -206,6 +210,10 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
     if menuTimeout >= 0 and (timeout < 0 or menuTimeout < timeout):
       timeout = menuTimeout
 
+    let clientTimeout = incoming.timeoutMs()
+    if clientTimeout >= 0 and (timeout < 0 or clientTimeout < timeout):
+      timeout = clientTimeout
+
     subscribers.publish(proc(): string = nimdow.stateJson())
     let publishDue = subscribers.timeoutMs()
     if publishDue >= 0 and (timeout < 0 or publishDue < timeout):
@@ -240,7 +248,9 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
       status.fireTimer()
 
     if ipcReadable:
-      ipcSocket.serveClient(nimdow, subscribers)
+      ipcSocket.acceptClient(incoming, selector)
+    incoming.receive(selector, proc(client: Socket, message: string) =
+      client.serveClient(message, nimdow, subscribers))
 
     # After the IPC commands: one of them may have reloaded it already.
     if configWatch.changed(configloader.loadedText):

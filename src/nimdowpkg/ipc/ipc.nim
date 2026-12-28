@@ -18,9 +18,7 @@ const
   ## Keeps the connection open for the state, see `subscribers.nim`.
   subscribeMessage* = ipcPrefix & " subscribe"
   socketPrefix = "ipc-socket."
-  ## Longest accepted IPC message.
-  MaxMessageLength = 64 * 1024
-  ## A client that is silent for this long is dropped (milliseconds).
+  ## A client that does not take its reply is not waited for longer (milliseconds).
   ClientTimeoutMs = 20
   ## How long the running instance may take to answer a command (milliseconds).
   ReplyTimeoutMs = 5000
@@ -142,17 +140,14 @@ proc waitFor(fd: SocketHandle, events: cshort, deadline: float): bool =
     if ready == 0 or errno != EINTR:
       return false
 
-proc receiveAll(
-  socket: Socket, timeoutMs, maxLength: int
-): tuple[complete: bool, text: string] =
-  ## Reads until the peer closes its side. Not `complete` on a timeout, an
-  ## overflow or an error.
+proc receiveAll(socket: Socket, timeoutMs: int): tuple[complete: bool, text: string] =
+  ## Reads until the peer closes its side. Not `complete` on a timeout or an error.
   let
     fd = socket.getFd()
     deadline = epochTime() + timeoutMs / 1000
   fd.setBlocking(false)
   var buffer: array[4096, char]
-  while result.text.len < maxLength:
+  while true:
     let received = recv(fd, addr buffer[0], buffer.len, 0)
     if received > 0:
       let start = result.text.len
@@ -185,14 +180,6 @@ proc sendAll(socket: Socket, text: string, timeoutMs: int): bool =
       return false
   return true
 
-proc recvMessage*(client: Socket): string =
-  ## Reads a client's message until it closes the connection, with a size and a
-  ## time limit so a stalled client cannot freeze the window manager. Returns ""
-  ## on a timeout, an overflow or an error: a truncated message must not run.
-  let received = client.receiveAll(ClientTimeoutMs, MaxMessageLength)
-  if received.complete:
-    result = received.text
-
 proc sendReply*(client: Socket, ok: bool, text: string) =
   ## Answers a command. A client that does not read it (as those of 0.8.0 and
   ## older) is not waited for longer than `ClientTimeoutMs`.
@@ -219,7 +206,7 @@ proc request*(message: string): tuple[ok: bool, text: string] =
   if not socket.sendAll(message, ReplyTimeoutMs):
     raise newException(OSError, "the running instance did not accept the command")
   discard shutdown(socket.getFd(), SHUT_WR)
-  let reply = socket.receiveAll(ReplyTimeoutMs, high(int))
+  let reply = socket.receiveAll(ReplyTimeoutMs)
   if not reply.complete:
     raise newException(OSError, "the running instance did not answer")
   parseReply(reply.text)

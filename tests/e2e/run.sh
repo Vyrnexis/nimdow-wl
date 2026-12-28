@@ -156,7 +156,7 @@ if [ "$MODE" = outer ]; then
     fullscreen close tagOps order reload input typing dragMove dragResize barClick barScroll \
     clickFocus appRules scratchpad statusBar barEnabled barLayout barWindowList trayIcons trayClick trayUpdate trayVanish \
     menuOpen menuActivate menuToggle menuDisabled menuSubmenu menuKeyboard menuDismiss menuReopen \
-    trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay commands subscribe keyRepeat configProblems focusFollowsMouse scrolling scrollingMouse keysTable statusCommand crashRestart exitSession
+    trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay commands slowClients subscribe keyRepeat configProblems focusFollowsMouse scrolling scrollingMouse keysTable statusCommand crashRestart exitSession
   rm -rf "$RT"
 
   echo
@@ -239,7 +239,7 @@ else
            appRules scratchpad statusBar barEnabled barLayout barWindowList trayIcons trayClick trayUpdate trayVanish \
            menuOpen menuActivate menuToggle menuDisabled menuSubmenu menuKeyboard menuDismiss \
            menuReopen trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay \
-           commands subscribe keyRepeat configProblems focusFollowsMouse scrolling scrollingMouse keysTable statusCommand crashRestart; do
+           commands slowClients subscribe keyRepeat configProblems focusFollowsMouse scrolling scrollingMouse keysTable statusCommand crashRestart; do
     run "scenario_$s"
   done
   reset

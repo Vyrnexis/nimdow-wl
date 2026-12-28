@@ -197,8 +197,8 @@ it.
    closed to others.
 3. The client sends the message, closes its writing side and waits up to 5 seconds for the reply.
    Everything after the command is passed literally, so an argument may start with a dash. The running instance
-   accepts it in the main loop, reads it (at most 64 KiB, with a 20 ms limit for a silent client), and `handleCommand`
-   in `src/nimdow.nim` runs it.
+   accepts it in the main loop and reads it piece by piece as it arrives (`ipc/incoming.nim`: at most 64 KiB within 5
+   seconds), without waiting for it. Once it is complete, `handleCommand` in `src/nimdow.nim` runs it.
 4. The reply is a line `nimdow-reply ok` or `nimdow-reply failed`, then the text to print: the output of the command, or
    the warnings and errors logged while it ran (`collectProblems` in `sys/logger.nim`). No reply counts as success, as
    0.8.0 sends none.

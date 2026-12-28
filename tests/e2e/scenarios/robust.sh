@@ -74,6 +74,42 @@ scenario_subscribe() {
   expect "nimdow-wl is back" '.monitors | length >= 1'
 }
 
+# Clients that send their command slowly, or never finish it.
+scenario_slowClients() {
+  begin slowClients
+  local sock; sock="$(echo "$E2E_RT"/nimdow-wl/ipc-socket.*)"
+  # slow_client <first part> <seconds> <second part>: prints the reply.
+  slow_client() {
+    python3 - "$sock" "$@" <<'END'
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+s.sendall(sys.argv[2].encode())
+time.sleep(float(sys.argv[3]))
+if len(sys.argv) > 4:
+    s.sendall(sys.argv[4].encode())
+    s.shutdown(socket.SHUT_WR)
+reply = b""
+while part := s.recv(4096):
+    reply += part
+print(reply.decode())
+END
+  }
+  slow_client "nimdow-ipc goto" 0 > "$OUT/stuck.txt" &
+  local stuck=$!
+  slow_client "nimdow-ipc goto" 1 "tag 4" > "$OUT/slow.txt" &
+  local slow=$! start=$EPOCHREALTIME i
+  sleep 0.3
+  for i in 1 2 3 4 5; do check "others are served meanwhile" "$NIMDOW" --go-to-tag 2; done
+  check "without a delay" awk "BEGIN { exit !($EPOCHREALTIME - $start < 0.9) }"
+  expect "the slow command did not run yet" 'M.selectedTags == [2]'
+  wait "$slow"
+  check "the slow command succeeds" grep -q '^nimdow-reply ok' "$OUT/slow.txt"
+  expect "it ran" 'M.selectedTags == [4]'
+  wait "$stuck"
+  check "one that never ends is refused" grep -q 'did not arrive in time' "$OUT/stuck.txt"
+}
+
 scenario_keyRepeat() {
   begin keyRepeat
   spawn_key super+Return e2e-term 1

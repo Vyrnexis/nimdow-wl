@@ -103,12 +103,12 @@ proc ended(this: StatusProgram) =
   if this.text.len == 0:
     this.show("status command failed")
 
-proc send(this: StatusProgram, message: string) =
+proc send(this: StatusProgram, message: string): bool =
   ## Dropped when the program does not read its input: a write up to PIPE_BUF
   ## is done completely or not at all.
   let line = message & "\n"
-  if this.input >= 0 and line.len <= PIPE_BUF:
-    discard write(this.input, line.cstring, line.len)
+  this.input >= 0 and line.len <= PIPE_BUF and
+    write(this.input, line.cstring, line.len) == line.len
 
 proc read*(this: StatusProgram) =
   ## Call when the output is readable. One read per call, so that a program
@@ -128,16 +128,15 @@ proc read*(this: StatusProgram) =
   let text = this.reader.feed(data)
   if this.reader.wantsClicks and not this.clicksOpened:
     # The events are the elements of an endless array.
-    this.clicksOpened = true
     this.clickSent = false
-    this.send "["
+    this.clicksOpened = this.send("[")
   if text.isSome:
     this.show(text.get)
 
 proc click*(this: StatusProgram, segment: int, click: BlockClick) =
   let message = this.reader.clickMessage(segment, click)
-  if message.len > 0:
-    this.send(if this.clickSent: "," & message else: message)
+  if message.len > 0 and this.clicksOpened and
+      this.send(if this.clickSent: "," & message else: message):
     this.clickSent = true
 
 proc timeoutMs*(this: StatusProgram): int =
@@ -147,4 +146,6 @@ proc timeoutMs*(this: StatusProgram): int =
 
 proc fireTimer*(this: StatusProgram) =
   if this.output < 0 and getMonoTime() >= this.restartAt:
+    # (At least `MinDelay` after it was asked to end.)
+    killEndedStatusProgram()
     this.start()

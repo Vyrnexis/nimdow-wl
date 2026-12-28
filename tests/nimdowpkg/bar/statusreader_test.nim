@@ -32,6 +32,12 @@ describe "status command output":
     assert r.feed("{ hello }\n") == some("{ hello }")
     assert r.feed("{\"a\": 1}\n") == some("{\"a\": 1}")
 
+  it "reads many short lines at once":
+    var r: StatusReader
+    assert r.feed("\n\n\na\n\nb\nc") == some("b")
+    assert r.feed(repeat("\n", 64 * 1024) & "d\ne") == some("d")
+    assert r.feed("f\n") == some("ef")
+
   it "drops an endless line":
     var r: StatusReader
     for _ in 0 .. 10:

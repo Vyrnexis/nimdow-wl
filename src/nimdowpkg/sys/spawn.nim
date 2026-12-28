@@ -10,6 +10,8 @@ var
   sessionPrograms: array[maxSessionPrograms, Pid]
   ## Process group of the [status] command (0: none).
   statusProgram: Pid
+  ## The one before it, until it is gone (0: none).
+  endedStatusProgram: Pid
 
 proc reapChildren(sig: cint) {.noconv.} =
   ## Async-signal-safe.
@@ -25,6 +27,8 @@ proc reapChildren(sig: cint) {.noconv.} =
         slot = 0
     if statusProgram == pid and kill(-pid, 0) != 0:
       statusProgram = 0
+    if endedStatusProgram == pid and kill(-pid, 0) != 0:
+      endedStatusProgram = 0
   errno = savedErrno
 
 proc ignoreSignal(sig: cint) {.noconv.} = discard
@@ -99,8 +103,17 @@ proc spawnStatusProgram*(command: string, input, output: cint): bool =
 proc endStatusProgram*() =
   ## Asks the [status] command (and its children) to end. Async-signal-safe.
   if statusProgram > 0:
-    discard kill(-statusProgram, SIGTERM)
+    let pid = statusProgram
+    # In this order: the reaper may run in between.
+    endedStatusProgram = pid
     statusProgram = 0
+    discard kill(-pid, SIGTERM)
+
+proc killEndedStatusProgram*() =
+  ## For one that ignored `endStatusProgram`; call after giving it some time.
+  if endedStatusProgram > 0:
+    discard kill(-endedStatusProgram, SIGKILL)
+    endedStatusProgram = 0
 
 proc sessionProgramPids*(): seq[int] =
   for pid in sessionPrograms:

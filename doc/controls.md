@@ -76,7 +76,7 @@ Moving and resizing step by `floatingStep` pixels.
 | Super+V | `cycleColumnWidth` | Scrolling layout: the next column width. |
 | Super+M | `toggleColumnFullWidth` | Scrolling layout: full width and back. |
 | Super+Shift+C | `centerColumn` | Scrolling layout: centers the column. |
-| Super+B | `toggleStatusBar` | Hides or shows the status bar on the selected monitor. |
+| Super+B | `toggleStatusBar` | Hides or shows the status bar on the selected monitor. Does nothing with `barEnabled = false`. |
 
 ## Monitors
 

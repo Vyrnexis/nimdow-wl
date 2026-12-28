@@ -232,10 +232,10 @@ proc reloadConfig*(this: WindowManager) =
 
   this.syncStatusProgram()
 
-  # trayEnabled may have changed: start or stop the tray.
+  # trayEnabled or barEnabled may have changed: start or stop the tray.
   if this.tray != nil and this.tray.alive:
     this.tray.setTheme(this.config.trayIconTheme)
-  if this.config.trayEnabled:
+  if this.wantsTray:
     if this.tray != nil and not this.tray.alive:
       this.tray = nil
     this.startTray()

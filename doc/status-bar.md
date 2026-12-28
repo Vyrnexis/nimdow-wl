@@ -137,6 +137,27 @@ The command can use these placeholders:
 | `%6` | the region's width |
 | `%7` | the button: 1 left, 2 middle, 3 right, 4 scroll up, 5 scroll down |
 
+## Using another bar
+
+`barEnabled = false` turns the built-in bar off on all monitors, so that a layer-shell bar such as waybar can take its
+place:
+
+```toml
+[autostart]
+exec = ["waybar"]
+
+[settings]
+barEnabled = false
+```
+
+- The tray is off too, which leaves `org.kde.StatusNotifierWatcher` to the other bar, and the `[status]` command does
+  not run. `toggleStatusBar` does nothing.
+- Tiled windows keep clear of the space the other bar reserves.
+- The other bar does not know nimdow-wl's tags by itself. A script can read them from `nimdow-wl --dumpState` and
+  change them with [commands](command-line.md).
+- A config reload applies the setting. `[autostart]` commands only run at login, so start the other bar by hand
+  the first time, and remove `nimdow-wl-status` from the list if it is there.
+
 ## System tray
 
 Tray icons are shown on the right of the bar and use the StatusNotifierItem D-Bus protocol (XEmbed does not exist on

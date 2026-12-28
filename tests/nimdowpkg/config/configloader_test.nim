@@ -629,12 +629,14 @@ describe "Config settings":
 
   it "reads the bar layout settings and keeps the defaults for bad values":
     var bar = loaded("[settings]\n").defaultMonitorSettings.barSettings
+    assert bar.enabled
     assert bar.position == bpTop
     assert bar.menuCommand == "" and bar.menuLabel == "Menu"
     assert not bar.windowList and bar.windowButtonWidth == 180
     assert bar.buttonColor == -1 and bar.activeColor == -1
     bar = loaded("""
     [settings]
+    barEnabled = false
     barPosition = "bottom"
     barMenuCommand = "wofi --show drun"
     barMenuIcon = "/usr/share/icons/menu.png"
@@ -644,6 +646,7 @@ describe "Config settings":
     barButtonColor = "#e5e8ec"
     barActiveColor = "#e2f3f1"
     """).defaultMonitorSettings.barSettings
+    assert not bar.enabled
     assert bar.position == bpBottom
     assert bar.menuCommand == "wofi --show drun"
     assert bar.menuIcon == "/usr/share/icons/menu.png" and bar.menuLabel == "Apps"
@@ -651,11 +654,13 @@ describe "Config settings":
     assert bar.buttonColor == 0xe5e8ec and bar.activeColor == 0xe2f3f1
     bar = loaded("""
     [settings]
+    barEnabled = "no"
     barPosition = "left"
     barWindowList = "yes"
     barWindowButtonWidth = 0
     barButtonColor = "grey"
     """).defaultMonitorSettings.barSettings
+    assert bar.enabled
     assert bar.position == bpTop
     assert not bar.windowList and bar.windowButtonWidth == 180
     assert bar.buttonColor == -1

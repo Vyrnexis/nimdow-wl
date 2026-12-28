@@ -403,6 +403,32 @@ scenario_statusBar() {
   expect "bar back" "M.barVisible and F.y >= $BAR"
 }
 
+scenario_barEnabled() {
+  begin barEnabled
+  local ran="$E2E_RT/status-ran"
+  spawn_key super+Return e2e-term 1
+  tray_up
+  bar_config "barEnabled = false"
+  printf '\n[status]\ncommand = "touch %s; sleep 1000"\n' "$ran" >> "$E2E_CONFIG"
+  "$NIMDOW" --reload-config
+  expect "no bar, the window uses the whole output" \
+    '.configProblems == [] and (M.barVisible | not) and F.y == 0'
+  if busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1; then
+    FAILED=1; DETAIL="$DETAIL [the tray watcher name is free]"
+  fi
+  key super+b
+  sleep 0.3
+  expect "the toggle does not show it" "(M.barVisible | not) and F.y == 0"
+  [ ! -e "$ran" ] || { FAILED=1; DETAIL="$DETAIL [the status command does not run]"; }
+  shot barEnabled
+  bar_config "barEnabled = true"
+  expect "the bar is back" "M.barVisible and F.y >= $BAR"
+  # The fake items register only once, so the new tray needs new ones.
+  tray_up
+  tray_kill
+  reload_with ""
+}
+
 # bar_config <lines for [settings]>: reloads the config with these settings too.
 bar_config() {
   awk -v add="$1" '{ print } /^\[settings\]/ { print add }' "$ROOT/tests/e2e/config.toml" > "$E2E_CONFIG"

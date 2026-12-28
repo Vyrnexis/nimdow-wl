@@ -35,7 +35,8 @@ type
     reserved*: LayoutOffset
     ## Nil when the bar is unavailable (no wl_compositor/wl_shm).
     statusBar*: StatusBar
-    isStatusBarEnabled*: bool
+    ## Hidden by the user (`toggleStatusBar`).
+    statusBarHidden: bool
     taggedClients*: TaggedClients
     ## State the layout depends on changed outside of the mutators that relayout
     ## themselves; `doLayout` is due before the next manage sequence is applied.
@@ -63,7 +64,6 @@ proc newMonitor*(
   result.monitorSettings = currentConfig.settingsFor(id, name)
   result.windowSettings = currentConfig.windowSettings
   result.taggedClients = newTaggedClients()
-  result.isStatusBarEnabled = true
   for i in 1..tagCount:
     let tagSetting = result.monitorSettings.tagSettings[i]
     let tag: Tag = newTag(
@@ -98,6 +98,9 @@ proc applyScrollSettings(this: Monitor) =
     tag.scroll.borderWidth = this.windowSettings.borderWidth
     tag.scroll.centerFocused = settings.centerFocusedColumn
     tag.scroll.defaultWidth = this.monitorSettings.tagSettings[i + 1].columnWidthPercentage / 100
+
+proc isStatusBarEnabled*(this: Monitor): bool =
+  this.monitorSettings.barSettings.enabled and not this.statusBarHidden
 
 proc reservedBarHeight(this: Monitor): uint =
   if this.statusBar != nil and this.isStatusBarEnabled:
@@ -163,21 +166,14 @@ template clients*(this: Monitor): DoublyLinkedList[Client] =
 template clientSelection*(this: Monitor): seq[Client] =
   this.taggedClients.clientSelection
 
-proc enableStatusBar*(this: Monitor) =
-  this.isStatusBarEnabled = true
-  this.updateMonitor()
-
-proc disableStatusBar*(this: Monitor) =
-  this.isStatusBarEnabled = false
-  this.updateMonitor()
-
 proc toggleStatusBar*(this: Monitor) =
   if this.statusBar == nil:
     log "Status bar is unavailable", lvlWarn
-  elif this.isStatusBarEnabled:
-    this.disableStatusBar()
+  elif not this.monitorSettings.barSettings.enabled:
+    log "The status bar is turned off (barEnabled = false)"
   else:
-    this.enableStatusBar()
+    this.statusBarHidden = not this.statusBarHidden
+    this.updateMonitor()
 
 proc barWindows*(this: Monitor): seq[Client] =
   ## The windows the window list shows: those on the selected tags, in order.
@@ -266,7 +262,7 @@ proc restoreView*(this, old: Monitor) =
   ## of the monitor this output had before it was removed.
   this.selectedTags = old.selectedTags
   this.previousTagID = old.previousTagID
-  this.isStatusBarEnabled = old.isStatusBarEnabled
+  this.statusBarHidden = old.statusBarHidden
   for i, tag in this.tags:
     let id = i + 1
     if this.monitorSettings.tagSettings[id].layout == old.monitorSettings.tagSettings[id].layout:

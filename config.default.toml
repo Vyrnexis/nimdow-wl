@@ -103,6 +103,7 @@ exec = [
   #borderColorUnfocused = "#282a36"
   #borderColorFocused = "#50fa7b"
   # Bar settings
+  #barEnabled = true # false: no bar and tray, e.g. to use another bar
   #barHeight = 20
   # System tray (StatusNotifierItem, see doc/status-bar.md). Icon size is barHeight - 2 * trayIconPadding.
   #trayEnabled = true

@@ -139,6 +139,8 @@ type
     ## Tray context menus: border color (hex) and minimum width.
     menuBorderColor*: int
     menuWidthMin*: uint
+    ## Off: no bar, no tray and no `[status]` command, e.g. to use another bar.
+    enabled*: bool
     ## The screen edge the bar is on.
     position*: BarPosition
     ## A button at the bar's left that runs `menuCommand` (none when empty),
@@ -233,7 +235,7 @@ const
     "outerGap", "resizeStep", "columnWidthPresets", "centerFocusedColumn", "animationDuration",
     "floatingWidth", "floatingHeight", "floatingStep",
     "scratchpadWidth", "scratchpadHeight", "focusFollowsMouse", "modKey",
-    "reverseTagScrolling", "barHeight", "barFonts", "barForegroundColor",
+    "reverseTagScrolling", "barEnabled", "barHeight", "barFonts", "barForegroundColor",
     "barBackgroundColor", "barTransparency", "barSelectionColor", "barHasWindowsColor",
     "barShowIndicator", "barTagPadding", "windowTitlePosition", "barPosition", "barMenuCommand",
     "barMenuIcon", "barMenuLabel", "barWindowList", "barWindowButtonWidth", "barButtonColor",
@@ -256,6 +258,7 @@ proc defaultMonitorSettings(): MonitorSettings =
   ## `menuBorderColor` and `hasWindowsColor` are the toml's values: the loader
   ## derives them from other colors only when `[settings]` leaves them unset.
   result.barSettings = BarSettings(
+    enabled: true,
     height: 20,
     windowTitlePosition: wtpCenter,
     fonts: @[
@@ -312,6 +315,8 @@ proc newConfig*(): Config =
     trayMonitor: 1,
     lockCommand: "swaylock -f -c 282828"
   )
+
+proc barEnabled*(this: Config): bool = this.defaultMonitorSettings.barSettings.enabled
 
 proc settingsFor*(this: Config, id: MonitorID, name: string): MonitorSettings =
   ## The settings of a monitor: those for its output name, else for its number,
@@ -765,6 +770,7 @@ proc populateBarSettings*(this: Config, barSettings: var BarSettings, settingsTa
     else:
       log "windowTitlePosition needs to be: center, centre, or left!", lvlWarn
 
+  setIfSome barSettings.enabled, settingsTable.getBool("barEnabled")
   let position = settingsTable.getStr("barPosition")
   if position.isSome:
     case position.get.toLowerAscii()

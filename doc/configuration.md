@@ -72,6 +72,7 @@ All of these go into the `[settings]` table. Sizes are in logical pixels. Colour
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
+| `barEnabled` | `true` | `false` turns the bar off, see [Using another bar](status-bar.md#using-another-bar) |
 | `barHeight` | `20` | Height, at most 500 |
 | `barFonts` | monospace, Noto Color Emoji | List of fonts, e.g. `"monospace:size=10"`; also `pixelsize=`, `bold`, `italic` |
 | `barForegroundColor` | `"#f8f8f2"` | Text |

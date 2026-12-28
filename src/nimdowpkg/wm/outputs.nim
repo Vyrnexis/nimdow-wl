@@ -63,9 +63,13 @@ proc trayMonitor*(this: WindowManager): Monitor =
     return nil
   return this.sortedMonitors()[min(this.config.trayMonitor, count) - 1]
 
+proc wantsTray*(this: WindowManager): bool =
+  ## Without the bar there is no tray: another bar can then own the watcher name.
+  this.config.trayEnabled and this.config.barEnabled
+
 proc startTray*(this: WindowManager) =
   ## Starts the StatusNotifier tray (needs the bar and the D-Bus session bus).
-  if not this.config.trayEnabled or this.barCtx == nil or this.tray != nil:
+  if not this.wantsTray or this.barCtx == nil or this.tray != nil:
     return
   this.tray = newTray(this.config.trayIconTheme, proc() = this.markDirty())
 
@@ -81,8 +85,8 @@ proc setStatus*(this: WindowManager, status: string): bool =
 
 proc syncStatusProgram*(this: WindowManager) =
   ## Starts, replaces or stops the [status] command after a config (re)load.
-  ## An unchanged one keeps running.
-  let command = this.config.statusCommand
+  ## An unchanged one keeps running. None runs without the bar.
+  let command = if this.config.barEnabled: this.config.statusCommand else: ""
   if this.statusProgram != nil:
     if this.statusProgram.command == command and this.statusProgram.fd >= 0:
       return

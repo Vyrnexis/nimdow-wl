@@ -181,6 +181,18 @@ exec = [
   barShowIndicator = true
   barTagPadding = 12 # space on each side of a tag label
   barTransparency = 255 # 0 to 255
+  #barPosition = "top" # or "bottom"
+  # A button at the bar's left that runs a command, showing a PNG icon or else a label:
+  # barMenuCommand = "fuzzel"
+  # barMenuIcon = "/usr/share/icons/hicolor/48x48/apps/menu.png"
+  #barMenuLabel = "Menu"
+  # The windows of the shown tags as buttons instead of the focused window's title; a click focuses one:
+  #barWindowList = false
+  #barWindowButtonWidth = 180
+  # Rounded backgrounds (default: none) behind the menu and window buttons, and behind the selected
+  # tags and the focused window's button:
+  # barButtonColor = "#3a3c4e"
+  # barActiveColor = "#44475a"
   # ttf-meslo-nerd provides the nerd-font icons.
   barFonts = [
     "MesloLGS Nerd Font:size=12:antialias=true",

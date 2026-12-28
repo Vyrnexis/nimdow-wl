@@ -82,6 +82,12 @@ All of these go into the `[settings]` table. Sizes are in logical pixels. Colour
 | `barShowIndicator` | `false` | Marks tags that have windows |
 | `barTagPadding` | `8` | Space on each side of a tag's label |
 | `windowTitlePosition` | `"center"` | `"center"` or `"left"` |
+| `barPosition` | `"top"` | `"top"` or `"bottom"`, see [Bar layout](#bar-layout) |
+| `barMenuCommand` | none | Command of a button at the bar's left |
+| `barMenuIcon`, `barMenuLabel` | none, `"Menu"` | PNG icon of that button, or its text without an icon |
+| `barWindowList` | `false` | Windows of the viewed tags as buttons instead of the title |
+| `barWindowButtonWidth` | `180` | Largest width of such a button, 40 to 1000 |
+| `barButtonColor`, `barActiveColor` | none | Rounded backgrounds of the buttons, and of the viewed tags and the focused window's button |
 
 **Tray**
 
@@ -292,6 +298,24 @@ window controls do nothing behind the lock screen. A program with `whileLocked =
 e.g. for the volume and brightness keys (the desktop package does this). `nimdow-wl --dumpState` shows `locked`.
 
 The desktop package also autostarts swayidle: lock after 10 minutes, suspend after 15, lock before sleep.
+
+## Bar layout
+
+In `[settings]`:
+
+- `barPosition = "bottom"` puts the bar at the bottom of each output (default `"top"`). Tiled and floating windows
+  keep clear of it either way; tray menus open upwards when there is no room below.
+- `barMenuCommand = "fuzzel"` adds a button at the bar's left that runs the command. It shows the PNG `barMenuIcon`,
+  scaled to the bar, or the text `barMenuLabel` (default `Menu`) in the selection colour.
+- `barWindowList = true` shows the windows of the selected tags as buttons, in place of the focused window's title.
+  The focused one is in the selection colour (on the selected monitor); a left click on a button focuses its window,
+  and in the [scrolling layout](scrolling.md) the mouse wheel goes from column to column. A button is at most
+  `barWindowButtonWidth` pixels wide (default 180) and narrower when they do not all fit.
+- `barButtonColor` and `barActiveColor` (hex) draw rounded backgrounds: the first behind the menu button and the
+  window buttons, the second behind the selected tags and the focused window's button. Unset, none is drawn.
+
+The new buttons are not click regions: region 0 stays the title (empty with `barWindowList`), and the status
+regions keep their numbers.
 
 ## Key bindings overlay
 

@@ -105,15 +105,24 @@ proc reservedBarHeight(this: Monitor): uint =
   else:
     0
 
+proc barAtBottom*(this: Monitor): bool =
+  this.monitorSettings.barSettings.position == bpBottom
+
 proc calcLayoutOffset(this: Monitor): LayoutOffset =
-  ## Layer shell reservations plus nimdow's own bar, which sits below any
-  ## layer surface reserving the top edge.
-  (
-    this.reserved.top + this.barHeight,
-    this.reserved.left,
-    this.reserved.bottom,
-    this.reserved.right
-  )
+  ## Layer shell reservations plus nimdow's own bar, which sits inside any
+  ## layer surface reserving its edge (the top, or the bottom: `barPosition`).
+  if this.barAtBottom:
+    (this.reserved.top, this.reserved.left, this.reserved.bottom + this.barHeight, this.reserved.right)
+  else:
+    (this.reserved.top + this.barHeight, this.reserved.left, this.reserved.bottom, this.reserved.right)
+
+proc barY*(this: Monitor): int =
+  ## Where the bar goes on the screen (inside the layer surfaces at its edge).
+  if this.barAtBottom:
+    this.area.y + this.area.height.int - this.reserved.bottom.int -
+      this.monitorSettings.barSettings.height.int
+  else:
+    this.area.y + this.reserved.top.int
 
 proc usableArea*(this: Monitor): Area =
   ## The monitor's area without the space taken by layer shell surfaces and
@@ -170,6 +179,14 @@ proc toggleStatusBar*(this: Monitor) =
   else:
     this.enableStatusBar()
 
+proc barWindows*(this: Monitor): seq[Client] =
+  ## The windows the window list shows: those on the selected tags, in order.
+  for client in this.clients.items:
+    for tagID in client.tagIDs:
+      if tagID in this.taggedClients.selectedTags:
+        result.add client
+        break
+
 proc syncStatusBar*(this: Monitor, isSelected: bool) =
   ## Hands the bar what it should show. The bar redraws only when this differs
   ## from what it last drew (see `StatusBar.flush`).
@@ -193,7 +210,12 @@ proc syncStatusBar*(this: Monitor, isSelected: bool) =
     inc count
   const noTitle = ""
   let title {.cursor.} = if currClient != nil: currClient.title else: noTitle
-  this.statusBar.update(tagStates.toOpenArray(0, count - 1), title, isSelected)
+  var windows: seq[BarWindow]
+  if this.monitorSettings.barSettings.windowList:
+    for client in this.barWindows:
+      windows.add BarWindow(window: client.window, focused: client == currClient,
+                            title: (if client.title.len > 0: client.title else: client.appId))
+  this.statusBar.update(tagStates.toOpenArray(0, count - 1), title, isSelected, windows)
 
 proc setConfig*(this: Monitor, config: Config) =
   var oldMasterCounts, oldDefaultWidths: seq[int]

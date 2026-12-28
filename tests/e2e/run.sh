@@ -154,7 +154,7 @@ if [ "$MODE" = outer ]; then
   run_phase trayhost 1 trayHostOnly
   run_phase single 1 spawn viewTags moveToTag focus masterCount masterWidth floating floatingKeys \
     fullscreen close tagOps order reload input typing dragMove dragResize barClick barScroll \
-    clickFocus appRules scratchpad statusBar trayIcons trayClick trayUpdate trayVanish \
+    clickFocus appRules scratchpad statusBar barLayout barWindowList trayIcons trayClick trayUpdate trayVanish \
     menuOpen menuActivate menuToggle menuDisabled menuSubmenu menuKeyboard menuDismiss menuReopen \
     trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay commands keyRepeat configProblems focusFollowsMouse scrolling scrollingMouse keysTable statusCommand crashRestart exitSession
   rm -rf "$RT"
@@ -236,7 +236,7 @@ elif [ "$PHASE" = trayhost ]; then
 else
   for s in spawn viewTags moveToTag focus masterCount masterWidth floating floatingKeys fullscreen close \
            tagOps order reload input typing dragMove dragResize barClick barScroll clickFocus \
-           appRules scratchpad statusBar trayIcons trayClick trayUpdate trayVanish \
+           appRules scratchpad statusBar barLayout barWindowList trayIcons trayClick trayUpdate trayVanish \
            menuOpen menuActivate menuToggle menuDisabled menuSubmenu menuKeyboard menuDismiss \
            menuReopen trayTooltip menuHoverIntent menuKeyRepeat itemIsMenu trayNoMenu focusRestore lock overlay \
            commands keyRepeat configProblems focusFollowsMouse scrolling scrollingMouse keysTable statusCommand crashRestart; do

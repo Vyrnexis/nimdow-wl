@@ -403,10 +403,10 @@ proc applyRenderState(this: WindowManager) =
     if monitor.statusBar != nil:
       monitor.statusBar.setTray(if monitor == trayOn: this.tray else: nil)
       monitor.syncStatusBar(monitor == this.selectedMonitor)
-      # Below the layer surfaces reserving space at the top.
+      # Inside the layer surfaces reserving space at its edge.
       monitor.statusBar.flush(
         monitor.area.x + monitor.reserved.left.int,
-        monitor.area.y + monitor.reserved.top.int,
+        monitor.barY,
         monitor.area.width.int - monitor.reserved.left.int - monitor.reserved.right.int,
         monitor.isStatusBarEnabled
       )

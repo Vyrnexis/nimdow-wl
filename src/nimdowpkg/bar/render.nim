@@ -216,7 +216,7 @@ proc renderStringRightAligned(
       this.clickables[i].start = start
     result = minX
 
-proc renderTags(this: StatusBar): int =
+proc renderTags(this: StatusBar, startX = 0): int =
   # Tag rendering layout is as follows:
   # <space><box><tag text><space><space>
   # Each <space> is the same width as the <box>
@@ -225,7 +225,7 @@ proc renderTags(this: StatusBar): int =
 
   var
     pad = this.settings.tagPadding.int
-    textXPos: int = pad
+    textXPos: int = startX + pad
     i = 0
   for text in this.tagLabels:
     let state =
@@ -245,6 +245,11 @@ proc renderTags(this: StatusBar): int =
     if not this.tagInfos[i - 1].valid:
       this.tagInfos[i - 1] = measure(layout)
     let info = this.tagInfos[i - 1]
+
+    if state.selected and this.settings.activeColor >= 0:
+      let h = this.wanted.height.float
+      this.cr.fillRounded(toColor(this.settings.activeColor), (textXPos - pad).float + 2,
+        4, (info.width + pad * 2).float - 4, h - 8, (h - 8) / 2)
 
     if not state.empty:
       let boxXLoc = textXPos - pad div 2
@@ -374,6 +379,96 @@ proc renderActiveWindowTitle(this: StatusBar, region, minRenderX, maxRenderX: in
       start: pos, stop: pos + info.width, kind: ckTitle, first: width, textX: pos
     )
 
+proc menuIcon(this: StatusBar): CairoSurface =
+  ## The menu button's icon, loaded once per path.
+  if this.menuIconPath != this.settings.menuIcon:
+    if this.menuIconSurface != nil:
+      cairo_surface_destroy(this.menuIconSurface)
+      this.menuIconSurface = nil
+    this.menuIconPath = this.settings.menuIcon
+    if this.menuIconPath.len > 0:
+      let s = cairo_image_surface_create_from_png(this.menuIconPath.cstring)
+      if cairo_surface_status(s) == 0:
+        this.menuIconSurface = s
+      else:
+        cairo_surface_destroy(s)
+        log "Unable to load the menu icon " & this.menuIconPath, lvlWarn
+  this.menuIconSurface
+
+proc pill(this: StatusBar, color: int, x, w: int) =
+  ## A rounded background for a button, `color` -1: none.
+  if color < 0:
+    return
+  let h = this.wanted.height.float
+  this.cr.fillRounded(toColor(color), x.float, 3, w.float, h - 6, (h - 6) / 2)
+
+proc renderMenuButton(this: StatusBar): int =
+  ## The menu button at the left (`barMenuCommand`): its icon, or its label.
+  ## Returns where it ends (0: no button).
+  if this.settings.menuCommand.len == 0:
+    return 0
+  let
+    h = this.wanted.height
+    icon = this.menuIcon()
+    size = max(1, h - 10)
+  var w: int
+  if icon != nil:
+    w = size + 24
+    this.pill(this.settings.buttonColor, 4, w)
+    let
+      iw = cairo_image_surface_get_width(icon).float
+      ih = cairo_image_surface_get_height(icon).float
+      # The longer side fills the square, the other one is centred.
+      scale = size.float / max(1.0, max(iw, ih))
+    cairo_save(this.cr)
+    cairo_translate(this.cr, 4 + (w.float - iw * scale) / 2, (h.float - ih * scale) / 2)
+    cairo_scale(this.cr, scale, scale)
+    cairo_set_source_surface(this.cr, icon, 0, 0)
+    cairo_paint(this.cr)
+    cairo_restore(this.cr)
+  else:
+    let
+      label = sanitize(this.settings.menuLabel)
+      layout = this.setText(label, this.fonts.primary)
+      info = measure(layout)
+    w = info.width + 24
+    this.pill(this.settings.buttonColor, 4, w)
+    this.drawLayout(layout, info.height, 16, toColor(this.settings.selectionColor))
+  4 + w + 4
+
+proc renderWindowList(this: StatusBar, minX, maxX: int) =
+  ## The windows of the shown tags as buttons (`barWindowList`), from minX on,
+  ## each at most `windowButtonWidth`, narrower when they do not fit.
+  let n = this.wanted.windows.len
+  if n == 0 or maxX - minX < 20:
+    return
+  const gap = 6
+  let
+    widest = this.settings.windowButtonWidth.int
+    each = min(widest, (maxX - minX - gap * (n - 1)) div n)
+  if each < 20:
+    return
+  var x = minX
+  for win in this.wanted.windows:
+    let
+      # As the title: only the selected monitor has the focus.
+      focused = win.focused and this.wanted.monitorSelected
+      fg = if focused: toColor(this.settings.selectionColor) else: toColor(this.settings.fgColor)
+    this.pill(if focused and this.settings.activeColor >= 0: this.settings.activeColor
+              else: this.settings.buttonColor, x, each)
+    let title = sanitize(if win.title.len > 0: win.title else: "?")
+    let layout = this.setText(title, this.fonts.primary, max(0, each - 24))
+    let info = measure(layout)
+    this.drawLayout(layout, info.height, x + 12, fg)
+    this.clickables.add Clickable(start: x, stop: x + each, kind: ckWindow, window: win.window, textX: x + 12)
+    x += each + gap
+
+proc clickKind*(this: StatusBar, region: int): tuple[kind: ClickKind, window: RiverWindowV1] =
+  ## What the clickable region `region` (of `regionAt`) is, and the window of a
+  ## ckWindow: the one that was drawn there, which may be closed by now.
+  if region in 0 ..< this.clickables.len:
+    result = (this.clickables[region].kind, this.clickables[region].window)
+
 proc draw*(this: StatusBar, cr: Cairo) =
   ## Draws the whole bar (in logical units).
   let
@@ -392,14 +487,22 @@ proc draw*(this: StatusBar, cr: Cairo) =
   let bg = toColor(this.settings.bgColor, this.settings.transparency)
   this.cr.fillRect(bg, 0, 0, width, height, true)
 
-  let tagLengthPixels = this.renderTags()
+  let menuRight = this.renderMenuButton()
+  let tagLengthPixels = this.renderTags(menuRight)
   # The title needs to know where the status starts, but the click regions are
   # ordered tags, title, status: its slot is reserved here and filled last.
   let titleRegion = this.clickables.len
   this.clickables.add Clickable()
   let trayLeft = this.renderTray(tagLengthPixels)
   let statusLeft = this.renderStatus(trayLeft, tagLengthPixels)
-  this.renderActiveWindowTitle(titleRegion, tagLengthPixels, statusLeft - boxWidth * 2)
+  if this.settings.windowList:
+    this.clickables[titleRegion] = Clickable(start: tagLengthPixels, stop: tagLengthPixels)
+    this.renderWindowList(tagLengthPixels + boxWidth * 2, statusLeft - boxWidth * 2)
+  else:
+    this.renderActiveWindowTitle(titleRegion, tagLengthPixels, statusLeft - boxWidth * 2)
+  if this.settings.menuCommand.len > 0:
+    # After the others: the regions' numbers (tags, title, status) stay as they were.
+    this.clickables.add Clickable(start: 0, stop: menuRight, kind: ckMenu)
 
   this.cr = nil
 
@@ -407,7 +510,7 @@ proc characterOffsets(this: StatusBar, region: Clickable): seq[int] =
   ## The x offsets of the characters of the region, relative to its start: the
   ## text is laid out again, only a clicked region needs this.
   case region.kind
-  of ckNone:
+  of ckNone, ckMenu, ckWindow:
     discard
   of ckTag:
     if region.first in 0 ..< this.tagLabels.len:

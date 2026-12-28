@@ -249,6 +249,13 @@ proc syncSeats*(this: WindowManager) =
 # Status bar clicks
 # ---------------------------------------------------------------------------
 
+proc selectClient*(this: WindowManager, client: Client)
+
+proc scrollColumns(monitor: Monitor, button: int) =
+  ## Scrolling over the title or the window list moves along the columns.
+  if button in 4 .. 5 and monitor.scrollLayout != nil:
+    monitor.focusDirection(if button == 4: dirLeft else: dirRight)
+
 proc handleBarClicks*(this: WindowManager) =
   ## Handles the clicks and scrolls queued by the bars' wl_pointer listeners.
   ## Manage sequence only.
@@ -278,6 +285,21 @@ proc handleBarClicks*(this: WindowManager) =
       # Nothing was clicked
       continue
 
+    let (kind, window) = bar.clickKind(clicked.regionID)
+    if kind == ckMenu:
+      if click.button == 1:
+        runCommand(bar.barSettings.menuCommand)
+      continue
+    if kind == ckWindow:
+      if click.button == 1:
+        for client in monitor.barWindows:
+          if client.window == window:
+            this.selectClient(client)
+            break
+      else:
+        monitor.scrollColumns(click.button)
+      continue
+
     if clicked.regionID in 0 ..< bar.tagCount:
       case click.button
       of 4, 5:
@@ -304,9 +326,7 @@ proc handleBarClicks*(this: WindowManager) =
         click.button
       )
     elif regionID == 0 and click.button in 4 .. 5:
-      # Scrolling over the title moves along the columns.
-      if monitor.scrollLayout != nil:
-        monitor.focusDirection(if click.button == 4: dirLeft else: dirRight)
+      monitor.scrollColumns(click.button)
     elif regionID > 0 and this.statusProgram != nil and this.statusProgram.text == this.status:
       # (Not if `--status` replaced the text: its segments are not the program's.)
       this.statusProgram.click(regionID - 1, BlockClick(

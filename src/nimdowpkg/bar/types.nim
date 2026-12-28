@@ -13,9 +13,16 @@ type
   BarTag* = object
     selected*, empty*, hasCurrent*: bool
 
+  ## A window of the shown tags, for the window list (`barWindowList`).
+  BarWindow* = object
+    window*: RiverWindowV1
+    title*: string
+    focused*: bool
+
   BarState* = object
     tags*: seq[BarTag]
     title*, status*: string
+    windows*: seq[BarWindow]
     monitorSelected*: bool
     width*, height*: int
     ## Output scale times 120 (wp_fractional_scale units).
@@ -38,7 +45,7 @@ type
     width*, height*: int
 
   ClickKind* = enum
-    ckNone, ckTag, ckTitle, ckStatus
+    ckNone, ckTag, ckTitle, ckStatus, ckMenu, ckWindow
 
   ## A clickable region of the last draw. The x offsets of its characters are
   ## only worked out when it is clicked (`regionAt`), from what it shows.
@@ -48,6 +55,8 @@ type
     ## ckTag: the tag. ckTitle: the width the title is ellipsized to (-1: not).
     ## ckStatus: the first run of the region.
     first*: int
+    ## ckWindow: the window. Only to be compared: it may be closed by now.
+    window*: RiverWindowV1
     ## ckStatus: the run after the last one of the region.
     last*: int
     ## x of the text (ckTag, ckTitle) or of the first run (ckStatus).
@@ -108,6 +117,9 @@ type
     trayRegions*: seq[TrayRegion]
     ## Position of the bar on the screen, from the last `flush`.
     originX*, originY*: int
+    ## The menu button's icon, loaded from `menuIconPath` (nil: none or failed).
+    menuIconSurface*: CairoSurface
+    menuIconPath*: string
 
   TrayRegion* = object
     uid*: int

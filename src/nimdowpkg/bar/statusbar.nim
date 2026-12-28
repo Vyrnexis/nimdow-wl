@@ -39,7 +39,7 @@ export types.BarTag, types.FontSet, types.StatusBar, types.TrayRegion, types.Cli
   types.BarClick, types.InputTarget, types.BarContext
 export input.newBarContext, input.scale120, types.node
 export fonts.primary, fonts.newLayout, fonts.textSize
-export render.regionAt
+export render.regionAt, render.clickKind, types.BarWindow, types.ClickKind
 
 # ---------------------------------------------------------------------------
 # Construction
@@ -99,6 +99,8 @@ proc destroy*(this: StatusBar) =
     this.ctx.bars.delete index
   if this.layout != nil:
     g_object_unref(this.layout)
+  if this.menuIconSurface != nil:
+    cairo_surface_destroy(this.menuIconSurface)
   this.surf.destroy()
   GC_unref this
 
@@ -118,7 +120,8 @@ proc fontSet*(this: StatusBar): FontSet =
 
 proc origin*(this: StatusBar): tuple[x, y: int] = (this.originX, this.originY)
 
-proc update*(this: StatusBar, tags: openArray[BarTag], title: string, monitorSelected: bool) =
+proc update*(this: StatusBar, tags: openArray[BarTag], title: string, monitorSelected: bool,
+    windows: openArray[BarWindow] = []) =
   ## Sets what the bar shows for tags and the focused window; drawn by `flush`.
   ## Only writes what differs.
   if this.wanted.tags.len != tags.len:
@@ -128,6 +131,8 @@ proc update*(this: StatusBar, tags: openArray[BarTag], title: string, monitorSel
       this.wanted.tags[i] = tag
   if this.wanted.title != title:
     this.wanted.title = title
+  if this.wanted.windows != @windows:
+    this.wanted.windows = @windows
   this.wanted.monitorSelected = monitorSelected
 
 proc setTray*(this: StatusBar, tray: Tray) =

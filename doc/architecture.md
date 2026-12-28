@@ -206,6 +206,11 @@ it.
    actions key bindings use. `--dumpState` replies with the state as JSON or writes it to a file
    (`wm/debug.nim`); a relative path is made absolute first.
 
+`--subscribe` is the exception to the single reply: after `nimdow-reply ok` the connection stays open.
+`ipc/subscribers.nim` builds the JSON after each wake-up of the main loop, at most every 50 ms and only while there are
+subscribers, and sends it if it differs from the last one. It never waits for a client: one that is behind gets the rest
+of its line and then the newest state.
+
 ## Config reload and input devices
 
 - **Reload** is the `reloadConfig` command (a key binding or `nimdow-wl --reloadConfig`). On Linux it also runs when the

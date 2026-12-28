@@ -180,6 +180,12 @@ Prints the state of the running instance (monitors, tags, windows, bar, menus) a
 or writes it to a file.
 Meant for debugging, bug reports and tests.
 .
+.TP
+.B \-\-subscribe
+Prints the same JSON on one line, and a new line whenever it changed, until nimdow-wl ends.
+Changes within 50 ms are printed as one.
+For scripts and other bars.
+.
 .SS "IPC Commands"
 Every window manager control that can be bound to a key is also a command line option.
 Dashes are optional and the case is ignored:

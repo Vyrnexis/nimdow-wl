@@ -10,6 +10,7 @@ nimdow-wl -h, --help           list the options and controls
 nimdow-wl --check-config [file]   print what is wrong with a config file, without applying it
 nimdow-wl --status "text"      set the status text of the running instance
 nimdow-wl --dumpState [file]   print the running instance's state as JSON, or write it to a file
+nimdow-wl --subscribe          print the state now and whenever it changes, one line of JSON each
 ```
 
 ## Running controls
@@ -43,6 +44,24 @@ standard error, e.g. for `nimdow-wl gototag 99`. `nimdow-wl --reload-config` pri
 `nimdow-wl --dumpState` prints the running instance's state as JSON, e.g. for
 `nimdow-wl --dumpState | jq '.monitors[].name'`. Besides windows and tags it includes the input device report,
 `configProblems`, `locked` and `overlayVisible`, which helps when debugging config or input settings.
+
+## Following the state
+
+`nimdow-wl --subscribe` prints the same JSON as `--dumpState`, on one line, and a new line whenever something in it
+changed. A script or another bar can follow tags and windows with it, without asking again and again:
+
+```sh
+# The viewed tags of the first monitor
+nimdow-wl --subscribe | jq --unbuffered -r '.monitors[0].selectedTags | join(" ")'
+```
+
+- Changes that follow each other within 50 ms come as one line. A slow reader misses states in between, but always gets
+  the newest one.
+- Any change gives a line, also one you do not look at (a window title, a position). Filter with
+  `jq --unbuffered` and drop repeated lines with `uniq` (`stdbuf -oL uniq` in a pipe).
+- It ends with exit status 1 when nimdow-wl does, also when that restarts after a crash: start it again then.
+
+[Using another bar](status-bar.md#using-another-bar) has an example for waybar.
 
 ## Examples
 

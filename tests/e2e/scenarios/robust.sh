@@ -30,6 +30,50 @@ scenario_commands() {
   expect "tag unchanged" 'M.selectedTags == [3]'
 }
 
+scenario_subscribe() {
+  begin subscribe
+  local out="$OUT/subscribe.jsonl" pid lines
+  "$NIMDOW" --subscribe > "$out" &
+  pid=$!
+  last_is() { tail -n 1 "$out" | jq -e "$JQDEFS $1" >/dev/null 2>&1; }
+  check "the state comes at once" wait_until 2 last_is 'M.selectedTags == [1]'
+  key super+3
+  check "a change of the tag is printed" wait_until 2 last_is 'M.selectedTags == [3]'
+  spawn_key super+Return e2e-term 1
+  check "and a new window" wait_until 2 last_is 'F.app_id == "e2e-term"'
+  "$NIMDOW" --status "subscribed"
+  check "and the status text" wait_until 2 last_is '.status == "subscribed"'
+  "$NIMDOW" --status ""
+  sleep 0.5
+  lines=$(wc -l < "$out")
+  "$NIMDOW" --dumpState >/dev/null
+  sleep 0.5
+  check "nothing is printed without a change" [ "$(wc -l < "$out")" = "$lines" ]
+  check "each line differs from the one before" [ "$(uniq "$out" | wc -l)" = "$lines" ]
+
+  # A reader that stands still must hold up neither nimdow-wl nor the others.
+  "$NIMDOW" --subscribe > "$OUT/subscribe-stopped.jsonl" &
+  local stopped=$! i
+  sleep 0.3
+  kill -STOP "$stopped"
+  for i in $(seq 1 60); do "$NIMDOW" --status "$(printf '%08000d' "$i")"; sleep 0.06; done
+  "$NIMDOW" --status "last"
+  check "the others get everything" wait_until 2 last_is '.status == "last"'
+  kill -CONT "$stopped"
+  check "it catches up with the newest" wait_until 3 \
+    sh -c "tail -n 1 '$OUT/subscribe-stopped.jsonl' | jq -e '.status == \"last\"' >/dev/null 2>&1"
+  check "all its lines are whole" sh -c "jq -e .monitors '$OUT/subscribe-stopped.jsonl' >/dev/null"
+  kill "$stopped"
+  "$NIMDOW" --status ""
+
+  # The client goes with the reader of its output, without waiting for a change.
+  check "it ends with its reader" timeout 3 sh -c "'$NIMDOW' --subscribe | head -n 1 >/dev/null"
+  kill -SEGV "$NIMDOW_PID"
+  wait "$pid"
+  check "it exits with 1 when nimdow-wl ends" [ $? = 1 ]
+  expect "nimdow-wl is back" '.monitors | length >= 1'
+}
+
 scenario_keyRepeat() {
   begin keyRepeat
   spawn_key super+Return e2e-term 1

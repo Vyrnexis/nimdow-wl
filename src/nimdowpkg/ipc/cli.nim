@@ -38,6 +38,7 @@ Commands:
   --status TEXT             set the status text of the bar
   --reload-config           reload the config file and print its problems
   --dump-state [FILE]       print the state as JSON (or write it to FILE)
+  --subscribe               print the state now and whenever it changes, one line of JSON each
   --go-to-tag N             view tag N (1-9)
   --CONTROL [N]             any control that can be bound to a key
 
@@ -75,6 +76,12 @@ proc runCommand(command: WMCommand, arguments: seq[string]) =
   if reply.text.len > 0:
     echo reply.text
 
+proc subscribe() =
+  try:
+    printStream(subscribeMessage)
+  except CatchableError:
+    fail getCurrentExceptionMsg()
+
 proc checkConfig(path: string) {.noreturn.} =
   ## Prints the problems; exits with 1 if there are any.
   logger.silent = true
@@ -104,6 +111,8 @@ proc handleOption(option: string, arguments: seq[string]): bool =
     echo "nimdow-wl ", version, (if commit.len > 0: " - Commit " & commit else: "")
   of "check-config", "checkconfig", "check_config":
     checkConfig(if arguments.len > 0: arguments[0] else: existingConfigPath())
+  of "subscribe":
+    subscribe()
   of "c", "config":
     if arguments.len == 0:
       fail "--config needs a file: nimdow-wl --config FILE"

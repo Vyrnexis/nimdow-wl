@@ -153,10 +153,22 @@ barEnabled = false
 - The tray is off too, which leaves `org.kde.StatusNotifierWatcher` to the other bar, and the `[status]` command does
   not run. `toggleStatusBar` does nothing.
 - Tiled windows keep clear of the space the other bar reserves.
-- The other bar does not know nimdow-wl's tags by itself. A script can read them from `nimdow-wl --dumpState` and
-  change them with [commands](command-line.md).
+- The other bar does not know nimdow-wl's tags by itself, see below.
 - A config reload applies the setting. `[autostart]` commands only run at login, so start the other bar by hand
   the first time, and remove `nimdow-wl-status` from the list if it is there.
+
+[`nimdow-wl --subscribe`](command-line.md#following-the-state) tells the other bar about tags and windows, and
+[commands](command-line.md#running-controls) change them. For example a waybar module with the viewed tags, where the
+wheel goes to the tag on the left or right:
+
+```json
+"custom/tags": {
+  "exec": "nimdow-wl --subscribe | jq --unbuffered -r '.monitors[0].selectedTags | join(\" \")'",
+  "restart-interval": 1,
+  "on-scroll-up": "nimdow-wl --go-to-left-tag",
+  "on-scroll-down": "nimdow-wl --go-to-right-tag"
+}
+```
 
 ## System tray
 

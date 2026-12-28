@@ -8,12 +8,15 @@ import
   times
 
 from posix import kill, errno, recv, send, shutdown, poll, TPollfd, Pid, ESRCH, EINTR, EAGAIN,
-  POLLIN, POLLOUT, MSG_NOSIGNAL, SHUT_WR, stat, Stat, mkdir, getuid, S_IRWXU, EEXIST, Mode
+  POLLIN, POLLOUT, POLLHUP, POLLERR, MSG_NOSIGNAL, STDOUT_FILENO, SIGPIPE, SIG_DFL, signal, SHUT_WR,
+  stat, Stat, mkdir, getuid, S_IRWXU, EEXIST, Mode
 
 import ../sys/logger
 
 const
   ipcPrefix* = "nimdow-ipc"
+  ## Keeps the connection open for the state, see `subscribers.nim`.
+  subscribeMessage* = ipcPrefix & " subscribe"
   socketPrefix = "ipc-socket."
   ## Longest accepted IPC message.
   MaxMessageLength = 64 * 1024
@@ -197,6 +200,10 @@ proc sendReply*(client: Socket, ok: bool, text: string) =
     (if ok: replyOk else: replyFailed) & "\n" & text, ClientTimeoutMs
   )
 
+proc startStream*(client: Socket): bool =
+  ## Answers a subscription; the lines of the state follow.
+  client.sendAll(replyOk & "\n", ClientTimeoutMs)
+
 proc parseReply*(reply: string): tuple[ok: bool, text: string] =
   ## An instance of 0.8.0 or older closes the connection without a reply.
   if reply.len == 0:
@@ -216,3 +223,56 @@ proc request*(message: string): tuple[ok: bool, text: string] =
   if not reply.complete:
     raise newException(OSError, "the running instance did not answer")
   parseReply(reply.text)
+
+proc printStream*(message: string) =
+  ## Sends a command that is answered with an endless stream and prints that.
+  ## Returns when nobody reads the output any more. Raises OSError when there is
+  ## no instance, it refuses or it ends.
+  let socket = connectToRunning()
+  defer: socket.close()
+  if not socket.sendAll(message, ReplyTimeoutMs):
+    raise newException(OSError, "the running instance did not accept the command")
+  let fd = socket.getFd()
+  discard shutdown(fd, SHUT_WR)
+  fd.setBlocking(true)
+  # A closed pipe ends the client quietly.
+  discard signal(SIGPIPE, SIG_DFL)
+  var
+    header: string
+    started = false
+    buffer: array[16 * 1024, char]
+  while true:
+    # Also wakes up when the reader of our output goes away.
+    var pfds = [
+      TPollfd(fd: fd.cint, events: POLLIN),
+      TPollfd(fd: STDOUT_FILENO, events: 0)
+    ]
+    let ready = poll(addr pfds[0], 2, if started: -1 else: ReplyTimeoutMs)
+    if ready < 0 and errno == EINTR:
+      continue
+    if ready == 0:
+      raise newException(OSError, "the running instance did not answer")
+    if (pfds[1].revents and (POLLERR or POLLHUP)) != 0:
+      return
+    let received = recv(fd, addr buffer[0], buffer.len, 0)
+    if received < 0 and errno == EINTR:
+      continue
+    if received <= 0:
+      if started:
+        raise newException(OSError, "the running instance ended")
+      let reply = parseReply(header)
+      raise newException(OSError,
+        if reply.ok or reply.text.len == 0: "the running instance did not answer"
+        else: reply.text)
+    var start = 0
+    if not started:
+      # A refusal is read to its end (above).
+      for i in 0 ..< received:
+        header.add buffer[i]
+        if header == replyOk & "\n":
+          started = true
+          start = i + 1
+          break
+    if started and start < received:
+      discard stdout.writeBuffer(addr buffer[start], received - start)
+      stdout.flushFile()

@@ -12,6 +12,7 @@ import
   nimdowpkg/config/configloader,
   nimdowpkg/ipc/cli,
   nimdowpkg/ipc/ipc,
+  nimdowpkg/ipc/subscribers,
   nimdowpkg/wm/commands,
   nimdowpkg/sys/spawn,
   nimdowpkg/sys/session,
@@ -46,7 +47,9 @@ proc handleCommand(message: string, windowmanager: WindowManager): tuple[ok: boo
       windowmanager.runIpcAction(command.get, arg)
   (problems.len == 0, problems.join("\n"))
 
-proc serveClient(ipcSocket: Socket, windowmanager: WindowManager) =
+proc serveClient(
+  ipcSocket: Socket, windowmanager: WindowManager, subscribers: var Subscribers
+) =
   ## Handles one command of the command line client. Whatever goes wrong in
   ## there must not take the window manager down.
   var client: Socket
@@ -55,14 +58,22 @@ proc serveClient(ipcSocket: Socket, windowmanager: WindowManager) =
   except CatchableError:
     # The client went away (or nothing is pending after all).
     return
+  var keepOpen = false
   try:
-    let reply = handleCommand(client.recvMessage(), windowmanager)
-    client.sendReply(reply.ok, reply.text)
+    let message = client.recvMessage()
+    if message == subscribeMessage:
+      keepOpen = client.startStream()
+      if keepOpen:
+        subscribers.add client
+    else:
+      let reply = handleCommand(message, windowmanager)
+      client.sendReply(reply.ok, reply.text)
   except Exception:
     log "IPC command failed: " & getCurrentExceptionMsg(), lvlError
     client.sendReply(false, getCurrentExceptionMsg())
   finally:
-    client.close()
+    if not keepOpen:
+      client.close()
 
 proc fatal(msg: string) {.noreturn.} =
   stderr.writeLine msg
@@ -125,6 +136,7 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
     trayWanted: set[Event]
     # The output of the [status] command (-1 as above).
     statusFd = -1
+    subscribers: Subscribers
 
   while not quitRequested:
     # Standard libwayland read protocol: dispatch whatever is queued, flush our
@@ -194,6 +206,11 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
     if menuTimeout >= 0 and (timeout < 0 or menuTimeout < timeout):
       timeout = menuTimeout
 
+    subscribers.publish(proc(): string = nimdow.stateJson())
+    let publishDue = subscribers.timeoutMs()
+    if publishDue >= 0 and (timeout < 0 or publishDue < timeout):
+      timeout = publishDue
+
     var displayReadable, ipcReadable, statusReadable = false
     for event in selector.select(timeout):
       if event.fd == displayFd:
@@ -208,6 +225,9 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
       elif quitFd >= 0 and event.fd == quitFd.int:
         quitRequested = true
 
+    # Whatever woke us up may change the state: compared in `publish`.
+    subscribers.touch()
+
     if displayReadable:
       if display.readEvents() < 0: fatal "failed to read Wayland events"
     else:
@@ -220,7 +240,7 @@ proc runEventLoop(nimdow: WindowManager, ipcSocket: Socket, quitFd: cint) =
       status.fireTimer()
 
     if ipcReadable:
-      ipcSocket.serveClient(nimdow)
+      ipcSocket.serveClient(nimdow, subscribers)
 
     # After the IPC commands: one of them may have reloaded it already.
     if configWatch.changed(configloader.loadedText):

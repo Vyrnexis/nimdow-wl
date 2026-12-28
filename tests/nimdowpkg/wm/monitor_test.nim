@@ -63,3 +63,61 @@ describe "Monitor of a returning output":
     assert m.selectedTags.len == 1 and 3 in m.selectedTags
     assert m.tags[2].layout.masterSlots == 4
     assert m.tags[1].layout.masterSlots == newTestMonitor().tags[1].layout.masterSlots
+
+describe "Scrolling layout on a monitor":
+
+  proc scrollingMonitor(count: int): tuple[monitor: Monitor, clients: seq[Client]] =
+    result.monitor = newTestMonitor()
+    result.monitor.toggleLayout()
+    for i in 0 ..< count:
+      # (Selecting finds clients by their window, which is never dereferenced here.)
+      let client = newClient(cast[Window](i + 1))
+      result.clients.add client
+      result.monitor.addClient(client)
+
+  it "scrolls to the selected client":
+    let (m, c) = scrollingMonitor(3)
+    assert m.scrollLayout != nil and m.taggedClients.currClient == c[2]
+    assert c[0].x < 0 and m.isInView(c[2].x, c[2].totalWidth)
+    m.focusDirection(dirLeft)
+    m.focusDirection(dirLeft)
+    assert m.taggedClients.currClient == c[0] and m.layoutDirty
+    m.doLayout()
+    assert c[0].x == 12
+    m.focusNextClient(reversed = true)
+    assert m.taggedClients.currClient == c[2]
+
+  it "gives a floating window its place outside of the strip":
+    let (m, c) = scrollingMonitor(3)
+    m.setFloating(c[1], true)
+    assert m.scrollLayout.order == @[c[0], c[2]]
+    m.setFullscreen(c[2], true)
+    assert m.scrollLayout.order == @[c[0], c[2]]
+
+  it "moves focus and windows by direction in the master layout too":
+    let (m, c) = scrollingMonitor(3)
+    m.toggleLayout()
+    assert m.scrollLayout == nil
+    # c[0] is the master, the others are the stack on the right.
+    m.setSelectedClient(c[1])
+    m.focusDirection(dirDown)
+    assert m.taggedClients.currClient == c[2]
+    m.focusDirection(dirLeft)
+    assert m.taggedClients.currClient == c[0]
+    m.moveDirection(dirRight)
+    assert c[0].x > c[1].x or c[0].x > c[2].x
+
+  it "restores the columns when an output returns":
+    let (old, c) = scrollingMonitor(3)
+    old.scrollLayout.stack(c[2], dirLeft)
+    old.scrollLayout.toggleFullWidth(c[0])
+    let returned = newTestMonitor()
+    for client in c:
+      client.monitorID = 0
+    returned.restoreView(old)
+    returned.doLayout()
+    for client in c:
+      returned.addClient(client, assignToSelectedTags = false)
+    assert returned.scrollLayout != nil
+    assert returned.scrollLayout.order == c and returned.scrollLayout.columns.len == 2
+    assert returned.scrollLayout.columns[0].full

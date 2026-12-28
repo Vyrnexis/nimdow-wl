@@ -25,6 +25,14 @@
 #"super+k" = "focusPrevious"
 #"super+shift+j" = "moveWindowNext"
 #"super+shift+k" = "moveWindowPrevious"
+#"super+ctrl+Left" = "focusLeft"
+#"super+ctrl+Right" = "focusRight"
+#"super+ctrl+Up" = "focusUp"
+#"super+ctrl+Down" = "focusDown"
+#"super+ctrl+shift+Left" = "moveWindowLeft"
+#"super+ctrl+shift+Right" = "moveWindowRight"
+#"super+ctrl+shift+Up" = "moveWindowUp"
+#"super+ctrl+shift+Down" = "moveWindowDown"
 #"super+f" = "toggleFullscreen"
 #"super+shift+q" = "destroySelectedWindow"
 
@@ -56,6 +64,13 @@
 #"super+h" = "decreaseMasterWidth"
 #"super+r" = "rotateClients"
 #"super+b" = "toggleStatusBar"
+
+#"super+t" = "toggleLayout"
+#"super+bracketleft" = "stackWindowLeft"
+#"super+bracketright" = "stackWindowRight"
+#"super+v" = "cycleColumnWidth"
+#"super+m" = "toggleColumnFullWidth"
+#"super+shift+c" = "centerColumn"
 
 #"super+comma" = "focusPreviousMonitor"
 #"super+period" = "focusNextMonitor"
@@ -113,6 +128,12 @@ exec = [
   #gapSize = 12
   #outerGap = 0
   #resizeStep = 10
+  # Scrolling layout (see the monitor settings below): the widths in percent that super+v goes
+  # through, whether the focused column is always in the middle, and how long a movement takes
+  # in milliseconds (0: no animation).
+  #columnWidthPresets = [ 33, 50, 67 ]
+  #centerFocusedColumn = false
+  #animationDuration = 150
   # Floating windows: size (% of the usable area) of a tiled window made floating,
   # and pixels per keyboard move/resize step
   #floatingWidth = 50
@@ -208,6 +229,9 @@ exec = [
   # Set the number of master windows for ALL monitors.
   # all.numMasterWindows = 2
   # all.defaultMasterWidthPercentage = 60
+  # Tag 3 scrolls instead: windows in columns on an endless strip, new ones 60% wide.
+  # 3.layout = "scrolling"
+  # 3.columnWidthPercentage = 60
 
   # [monitors.1.tags]
   # 2.displayString = "two"

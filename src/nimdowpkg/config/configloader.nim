@@ -143,6 +143,11 @@ type
     gapSize*: uint
     outerGap*: uint
     resizeStep*: uint
+    ## Of the scrolling layout: the widths (percent) `cycleColumnWidth` goes
+    ## through, and the time in ms a movement takes.
+    columnWidthPresets*: seq[int]
+    centerFocusedColumn*: bool
+    animationDuration*: int
   MonitorSettings* = object
     tagSettings*: TagSettings
     barSettings*: BarSettings
@@ -209,7 +214,8 @@ const
   knownSections = ["appRule", "startProcess", "autostart", "status", "settings", "input",
     "keys", "controls", "monitors"]
   knownSettings* = ["borderWidth", "borderColorUnfocused", "borderColorFocused", "gapSize",
-    "outerGap", "resizeStep", "floatingWidth", "floatingHeight", "floatingStep",
+    "outerGap", "resizeStep", "columnWidthPresets", "centerFocusedColumn", "animationDuration",
+    "floatingWidth", "floatingHeight", "floatingStep",
     "scratchpadWidth", "scratchpadHeight", "focusFollowsMouse", "modKey",
     "reverseTagScrolling", "barHeight", "barFonts", "barForegroundColor",
     "barBackgroundColor", "barTransparency", "barSelectionColor", "barHasWindowsColor",
@@ -220,7 +226,8 @@ const
   repeatingControls = {
     wmcIncreaseMasterWidth, wmcDecreaseMasterWidth, wmcMoveFloatingLeft, wmcMoveFloatingDown,
     wmcMoveFloatingUp, wmcMoveFloatingRight, wmcResizeFloatingNarrower,
-    wmcResizeFloatingTaller, wmcResizeFloatingShorter, wmcResizeFloatingWider
+    wmcResizeFloatingTaller, wmcResizeFloatingShorter, wmcResizeFloatingWider,
+    wmcFocusLeft, wmcFocusRight
   }
 
 proc removeTransparencyFromHexColor(color: int): int =
@@ -252,7 +259,9 @@ proc defaultMonitorSettings(): MonitorSettings =
   result.layoutSettings = LayoutSettings(
     gapSize: 12,
     outerGap: 0,
-    resizeStep: 10
+    resizeStep: 10,
+    columnWidthPresets: @[33, 50, 67],
+    animationDuration: 150
   )
   result.tagSettings = createDefaultTagSettings()
 
@@ -708,6 +717,19 @@ proc populateLayoutSettings*(
   layoutSettings.gapSize.setNum(settingsTable, "gapSize", 0, maxPixels)
   layoutSettings.outerGap.setNum(settingsTable, "outerGap", 0, maxPixels)
   layoutSettings.resizeStep.setNum(settingsTable, "resizeStep", 1, maxPixels)
+  layoutSettings.animationDuration.setNum(settingsTable, "animationDuration", 0, 2000)
+  setIfSome layoutSettings.centerFocusedColumn, settingsTable.getBool("centerFocusedColumn")
+  if settingsTable.hasKey("columnWidthPresets"):
+    var presets: seq[int]
+    let list = settingsTable["columnWidthPresets"]
+    if list.kind == TomlValueKind.Array:
+      for value in list.arrayVal:
+        if value.kind == TomlValueKind.Int and value.intVal in 10 .. 100:
+          presets.add value.intVal.int
+    if presets.len == 0 or presets.len != list.arrayVal.len:
+      log "columnWidthPresets must be a list of percentages from 10 to 100; ignored", lvlWarn
+    else:
+      layoutSettings.columnWidthPresets = presets
 
 proc populateBarSettings*(this: Config, barSettings: var BarSettings, settingsTable: TomlTableRef) =
   let wtp = settingsTable.getStr("windowTitlePosition")

@@ -43,6 +43,7 @@ type
     ## The stacking order last sent to River (bottom to top).
     sentStack*: seq[RiverNodeV1]
 
+proc applyScrollSettings(this: Monitor)
 proc doLayout*(this: Monitor)
 proc updateMonitor*(this: Monitor)
 proc setSelectedClient*(this: Monitor, client: Client)
@@ -75,9 +76,12 @@ proc newMonitor*(
         masterSlots = tagSetting.numMasterWindows.uint,
         layoutOffset = result.layoutOffset,
         outerGap = result.monitorSettings.layoutSettings.outerGap
-      )
+      ),
+      kind = tagSetting.layout
     )
     result.taggedClients.tags.add(tag)
+
+  result.applyScrollSettings()
 
   # Select the 2nd tag as the previous tag.
   result.previousTagID = result.taggedClients.tags[1].id
@@ -85,6 +89,15 @@ proc newMonitor*(
   result.taggedClients.selectedTags = initOrderedSet[TagID](tagCount)
   result.taggedClients.selectedTags.incl(1)
   result.updateMonitor()
+
+proc applyScrollSettings(this: Monitor) =
+  let settings = this.monitorSettings.layoutSettings
+  for i, tag in this.taggedClients.tags:
+    tag.scroll.gapSize = settings.gapSize
+    tag.scroll.outerGap = settings.outerGap
+    tag.scroll.borderWidth = this.windowSettings.borderWidth
+    tag.scroll.centerFocused = settings.centerFocusedColumn
+    tag.scroll.defaultWidth = this.monitorSettings.tagSettings[i + 1].columnWidthPercentage / 100
 
 proc reservedBarHeight(this: Monitor): uint =
   if this.statusBar != nil and this.isStatusBarEnabled:
@@ -184,10 +197,12 @@ proc syncStatusBar*(this: Monitor, isSelected: bool) =
 
 proc setConfig*(this: Monitor, config: Config) =
   var oldMasterCounts, oldDefaultWidths: seq[int]
+  var oldKinds: seq[LayoutKind]
   for i in 1..this.tags.len:
     let old = this.monitorSettings.tagSettings[i]
     oldMasterCounts.add old.numMasterWindows
     oldDefaultWidths.add old.defaultMasterWidthPercentage
+    oldKinds.add old.layout
 
   this.windowSettings = config.windowSettings
   this.monitorSettings = config.settingsFor(this.id, this.name)
@@ -204,7 +219,9 @@ proc setConfig*(this: Monitor, config: Config) =
     tag.layout.gapSize = this.monitorSettings.layoutSettings.gapSize
     tag.layout.borderWidth = this.windowSettings.borderWidth
     tag.layout.outerGap = this.monitorSettings.layoutSettings.outerGap
-    # The user's live tweaks (master count, master width) survive a reload that
+    if oldKinds[i] != tagSetting.layout:
+      tag.kind = tagSetting.layout
+    # The user's live tweaks (layout, master count, master width) survive a reload that
     # leaves the configured value as it was.
     if oldMasterCounts[i] != tagSetting.numMasterWindows:
       tag.layout.masterSlots = tagSetting.numMasterWindows.uint
@@ -214,6 +231,8 @@ proc setConfig*(this: Monitor, config: Config) =
     elif tag.layout.calcScreenWidth(this.layoutOffset) != tag.layout.widthBasis:
       tag.layout.setDefaultWidth(this.layoutOffset)
 
+  this.applyScrollSettings()
+
   for client in this.taggedClients.clients:
     if client.borderWidth != 0 or this.monitorSettings.layoutSettings.outerGap > 0:
       client.borderWidth = this.windowSettings.borderWidth
@@ -221,13 +240,16 @@ proc setConfig*(this: Monitor, config: Config) =
   this.doLayout()
 
 proc restoreView*(this, old: Monitor) =
-  ## Takes over the viewed tags and the layout tweaks (master count and width)
+  ## Takes over the viewed tags and the layout tweaks (master count and width, columns)
   ## of the monitor this output had before it was removed.
   this.selectedTags = old.selectedTags
   this.previousTagID = old.previousTagID
   this.isStatusBarEnabled = old.isStatusBarEnabled
   for i, tag in this.tags:
     let id = i + 1
+    if this.monitorSettings.tagSettings[id].layout == old.monitorSettings.tagSettings[id].layout:
+      tag.kind = old.tags[i].kind
+    tag.scroll.adopt(old.tags[i].scroll)
     # Unless the config was changed meanwhile.
     if this.monitorSettings.tagSettings[id].numMasterWindows ==
         old.monitorSettings.tagSettings[id].numMasterWindows:
@@ -236,6 +258,17 @@ proc restoreView*(this, old: Monitor) =
       # (`updateMonitor` drops the width if the screen width differs.)
       tag.layout.widthDiff = old.tags[i].layout.widthDiff
       tag.layout.widthBasis = old.tags[i].layout.widthBasis
+
+proc scrollLayout*(this: Monitor): ScrollingLayout =
+  ## The layout of the view, if it is a scrolling one (else nil).
+  let tag = this.taggedClients.findFirstSelectedTag()
+  if tag != nil and tag.kind == lkScrolling:
+    result = tag.scroll
+
+proc isOnStrip*(client: Client): bool =
+  ## Whether the client has a place in a scrolling layout. It keeps that while
+  ## it is fullscreen.
+  not client.isFloating and not client.isFixedSize
 
 proc setSelectedClient*(this: Monitor, client: Client) =
   ## Marks the client as the most recently selected. The selected client of the
@@ -252,6 +285,9 @@ proc setSelectedClient*(this: Monitor, client: Client) =
         break
 
     this.taggedClients.selectClient(client.window)
+    if this.scrollLayout != nil:
+      # It may have to scroll there.
+      this.layoutDirty = true
 
 proc tagIDFromArg*(this: Monitor, arg: string): Option[TagID] =
   ## Parses a tag number from an action argument (the key name or IPC argument).
@@ -264,6 +300,11 @@ proc tagIDFromArg*(this: Monitor, arg: string): Option[TagID] =
   except ValueError:
     log "Invalid tag number \"" & arg & "\": " & getCurrentExceptionMsg(), lvlError
 
+proc isInView*(this: Monitor, x, width: int): bool =
+  ## Whether something at `x` can be seen on this monitor, at least partly.
+  let usable = this.usableArea()
+  x < usable.x + usable.width.int and x + width > usable.x
+
 var tiled: seq[Client]
   ## Scratch space of `doLayout` (kept for its capacity).
 
@@ -271,8 +312,16 @@ proc doLayout*(this: Monitor) =
   ## Revalidates the current layout of the viewed tag(s).
   ## Only computes areas and visibility; nothing is sent to River until the
   ## next manage/render sequence.
-  let tag = this.taggedClients.findFirstSelectedTag()
-  if tag != nil:
+  let
+    tag = this.taggedClients.findFirstSelectedTag()
+    scroll = this.scrollLayout
+  if scroll != nil:
+    tiled.setLen 0
+    for node in this.taggedClients.currClientsIter:
+      if node.value.isOnStrip:
+        tiled.add node.value
+    scroll.arrange(tiled, this.taggedClients.currClient, this.usableArea())
+  elif tag != nil:
     # Fullscreen, floating and fixed size clients are not tiled.
     tiled.setLen 0
     for node in this.taggedClients.currClientsIter:
@@ -297,6 +346,10 @@ proc doLayout*(this: Monitor) =
     client.isVisible =
       this.taggedClients.isOnSelectedTags(client) and
       (topmostFullscreen == nil or client == topmostFullscreen)
+    # Scrolled into view: shown before it gets the focus. (Hiding waits until it
+    # has moved out, see `applyRenderState`.)
+    if scroll == nil or not client.isOnStrip or this.isInView(client.x, client.totalWidth):
+      client.offscreen = false
 
 proc removeWindow*(this: Monitor, window: Window): bool =
   ## Returns if the window was removed.
@@ -345,6 +398,10 @@ proc addClient*(this: Monitor, client: Client, assignToSelectedTags: bool = true
   this.doLayout()
 
 proc rotateClients*(this: Monitor) =
+  if this.scrollLayout != nil:
+    this.scrollLayout.rotate()
+    this.doLayout()
+    return
   let clientNode = this.taggedClients.findLastLayoutNode()
   if clientNode != nil:
     this.clients.remove(clientNode)
@@ -391,6 +448,10 @@ proc setSelectedTags*(this: Monitor, tagIDs: varargs[TagID]) =
     this.selectedTags.incl(id)
   this.doLayout()
 
+proc stepIndex*(i, n, delta: int): int =
+  ## `i` moved by `delta` within 0 ..< n, wrapping around.
+  (i + delta + n) mod n
+
 proc focusNextClient*(this: Monitor, reversed: bool) =
   ## Focuses the next (`reversed`: previous) client in the stack.
   let currClient = this.taggedClients.currClient
@@ -398,9 +459,87 @@ proc focusNextClient*(this: Monitor, reversed: bool) =
     # Fullscreen clients should be the ONLY thing you interact with.
     return
 
+  if this.scrollLayout != nil:
+    # Along the strip, then the floating ones.
+    var order = this.scrollLayout.order
+    for node in this.taggedClients.currClientsIter:
+      if not node.value.isOnStrip:
+        order.add node.value
+    let i = order.find(currClient)
+    if i >= 0:
+      this.setSelectedClient(order[stepIndex(i, order.len, if reversed: -1 else: 1)])
+    return
+
   let node = this.taggedClients.findNextCurrClient(currClient, reversed)
   if node != nil:
     this.setSelectedClient(node.value)
+
+proc clientTowards(this: Monitor, client: Client, direction: Direction): Client =
+  ## The closest visible client in that direction, by the middles of the windows.
+  let start = client.center
+  var best = int.high
+  for other in this.clients.items:
+    if other == client or not other.isVisible:
+      continue
+    let
+      dx = other.center.x - start.x
+      dy = other.center.y - start.y
+      (ahead, aside) =
+        case direction
+        of dirLeft: (-dx, abs(dy))
+        of dirRight: (dx, abs(dy))
+        of dirUp: (-dy, abs(dx))
+        of dirDown: (dy, abs(dx))
+    # More to the side than ahead is another direction.
+    if ahead > 0 and aside <= ahead * 2 and ahead + aside * 2 < best:
+      best = ahead + aside * 2
+      result = other
+
+proc neighbour(this: Monitor, client: Client, direction: Direction): Client =
+  if this.scrollLayout != nil and client.isOnStrip:
+    this.scrollLayout.neighbour(client, direction)
+  else:
+    this.clientTowards(client, direction)
+
+proc focusDirection*(this: Monitor, direction: Direction) =
+  this.taggedClients.withSomeCurrClient(client):
+    if not client.isFullscreen:
+      this.setSelectedClient(this.neighbour(client, direction))
+
+proc moveDirection*(this: Monitor, direction: Direction) =
+  ## Moves the selected client (in a scrolling layout to the left or right: its
+  ## column) within the layout.
+  this.taggedClients.withSomeCurrClient(client):
+    if not client.isTiled:
+      return
+    if this.scrollLayout != nil:
+      this.scrollLayout.move(client, direction)
+      this.doLayout()
+      return
+    let other = this.clientTowards(client, direction)
+    if other != nil and other.isTiled:
+      swapValues(
+        this.taggedClients.findNodeByWindow(client.window),
+        this.taggedClients.findNodeByWindow(other.window)
+      )
+      this.doLayout()
+
+proc toggleLayout*(this: Monitor) =
+  ## Switches the viewed tag between the two layouts.
+  let tag = this.taggedClients.findFirstSelectedTag()
+  if tag != nil:
+    tag.kind = if tag.kind == lkMaster: lkScrolling else: lkMaster
+    this.doLayout()
+
+template withScrolled*(this: Monitor, layout, client, body: untyped) =
+  ## Runs `body` for the selected client if it is in a scrolling layout, and
+  ## updates the layout.
+  let
+    layout {.inject.} = this.scrollLayout
+    client {.inject.} = this.taggedClients.currClient
+  if layout != nil and client != nil and client.isTiled:
+    body
+    this.doLayout()
 
 proc moveClientNext*(this: Monitor, reversed: bool) =
   ## Moves the client to the next (`reversed`: previous) position in the stack.
@@ -413,6 +552,16 @@ proc moveClientNext*(this: Monitor, reversed: bool) =
     reversed,
     (client: Client) => client.isTiled
   )
+
+  if this.scrollLayout != nil:
+    let
+      order = this.scrollLayout.order
+      i = order.find(currNode.value)
+    if i >= 0:
+      this.scrollLayout.swapClients(
+        currNode.value, order[stepIndex(i, order.len, if reversed: -1 else: 1)])
+      this.doLayout()
+    return
 
   if node != nil and node.value != nil:
     # Swaps the clients of the nodes; the moved client stays the selected one.
@@ -499,10 +648,6 @@ proc centerFloating*(this: Monitor) =
       client.area = centeredArea(
         this.usableArea(), client.width, client.height, client.borderWidth
       )
-
-proc stepIndex*(i, n, delta: int): int =
-  ## `i` moved by `delta` within 0 ..< n, wrapping around.
-  (i + delta + n) mod n
 
 proc findStep*(monitors: openArray[Monitor], current: Monitor, delta: int): int =
   ## The index of the monitor `delta` places after `current` (before, if

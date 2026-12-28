@@ -15,6 +15,7 @@ type
 
   ## A window of the shown tags, for the window list (`barWindowList`).
   BarWindow* = object
+    window*: RiverWindowV1
     title*: string
     focused*: bool
 
@@ -52,9 +53,10 @@ type
     start*, stop*: int
     kind*: ClickKind
     ## ckTag: the tag. ckTitle: the width the title is ellipsized to (-1: not).
-    ## ckWindow: the index of the window in `BarState.windows`.
     ## ckStatus: the first run of the region.
     first*: int
+    ## ckWindow: the window. Only to be compared: it may be closed by now.
+    window*: RiverWindowV1
     ## ckStatus: the run after the last one of the region.
     last*: int
     ## x of the text (ckTag, ckTitle) or of the first run (ckStatus).

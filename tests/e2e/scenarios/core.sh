@@ -403,6 +403,72 @@ scenario_statusBar() {
   expect "bar back" "M.barVisible and F.y >= $BAR"
 }
 
+# bar_config <lines for [settings]>: reloads the config with these settings too.
+bar_config() {
+  awk -v add="$1" '{ print } /^\[settings\]/ { print add }' "$ROOT/tests/e2e/config.toml" > "$E2E_CONFIG"
+  "$NIMDOW" --reload-config
+}
+
+scenario_barLayout() {
+  begin barLayout
+  local y=$((HEIGHT - BAR / 2))
+  bar_config "barPosition = \"bottom\"
+barMenuCommand = \"touch '$E2E_RT/menu-clicked'\"
+barButtonColor = \"#44475a\"
+barActiveColor = \"#6272a4\""
+  expect "the settings are known" '.configProblems == []'
+  spawn_key super+Return e2e-term 1
+  expect "the window keeps clear of the bar at the bottom" \
+    "app(\"e2e-term\") | .y < $BAR and .y + .height <= $HEIGHT - $BAR"
+  "$INPUT" move 15 "$y"
+  "$INPUT" click left
+  wait_until 3 test -e "$E2E_RT/menu-clicked" || { FAILED=1; DETAIL="$DETAIL [the menu button runs its command]"; }
+  tray_up
+  "$INPUT" move "$(tray_x fake-name)" "$y"
+  "$INPUT" click right
+  expect "a tray menu opens above the bar" \
+    ".menu.open and (.menu.popups[0] | .y >= 0 and .y + .height <= $HEIGHT - $BAR)"
+  shot barLayout
+  key Escape
+  tray_kill
+  reload_with ""
+  expect "back at the top" "app(\"e2e-term\").y >= $BAR"
+}
+
+scenario_barWindowList() {
+  begin barWindowList
+  # The buttons start after the nine tags and a space: 100 wide, 6 apart.
+  button_x() { echo $((24 * 9 + 8 + 50 + 106 * ($1 - 1))); }
+  bar_config "barWindowList = true
+barWindowButtonWidth = 100
+barButtonColor = \"#44475a\""
+  local title
+  for title in one two three; do
+    spawn e2e-list "$title"
+    expect "window $title" "F.title == \"$title\""
+  done
+  sleep 0.3
+  shot barWindowList
+  "$INPUT" move "$(button_x 1)" $((BAR / 2))
+  "$INPUT" click left
+  expect "a click focuses the window of the button" 'F.title == "one"'
+  "$INPUT" move "$(button_x 3)" $((BAR / 2))
+  "$INPUT" click left
+  expect "and the last one" 'F.title == "three"'
+
+  scroll_config "animationDuration = 0
+barWindowList = true
+barWindowButtonWidth = 100"
+  kill_windows
+  expect "no windows" 'n == 0'
+  three_columns
+  "$INPUT" move "$(button_x 1)" $((BAR / 2))
+  "$INPUT" scroll up
+  expect "the wheel over the list moves along the columns" 'F.app_id == "e2e-b"'
+  key super+1
+  reload_with ""
+}
+
 scenario_exitSession() {
   begin exitSession
   spawn_key super+Return e2e-term 1

@@ -308,7 +308,8 @@ In `[settings]`:
 - `barMenuCommand = "fuzzel"` adds a button at the bar's left that runs the command. It shows the PNG `barMenuIcon`,
   scaled to the bar, or the text `barMenuLabel` (default `Menu`) in the selection colour.
 - `barWindowList = true` shows the windows of the selected tags as buttons, in place of the focused window's title.
-  The focused one is in the selection colour; a left click on a button focuses its window. A button is at most
+  The focused one is in the selection colour (on the selected monitor); a left click on a button focuses its window,
+  and in the [scrolling layout](scrolling.md) the mouse wheel goes from column to column. A button is at most
   `barWindowButtonWidth` pixels wide (default 180) and narrower when they do not all fit.
 - `barButtonColor` and `barActiveColor` (hex) draw rounded backgrounds: the first behind the menu button and the
   window buttons, the second behind the selected tags and the focused window's button. Unset, none is drawn.

@@ -415,10 +415,14 @@ proc renderMenuButton(this: StatusBar): int =
   if icon != nil:
     w = size + 24
     this.pill(this.settings.buttonColor, 4, w)
-    let pw = max(1, cairo_image_surface_get_width(icon).int)
+    let
+      iw = cairo_image_surface_get_width(icon).float
+      ih = cairo_image_surface_get_height(icon).float
+      # The longer side fills the square, the other one is centred.
+      scale = size.float / max(1.0, max(iw, ih))
     cairo_save(this.cr)
-    cairo_translate(this.cr, (4 + (w - size) div 2).cdouble, ((h - size) div 2).cdouble)
-    cairo_scale(this.cr, size.float / pw.float, size.float / pw.float)
+    cairo_translate(this.cr, 4 + (w.float - iw * scale) / 2, (h.float - ih * scale) / 2)
+    cairo_scale(this.cr, scale, scale)
     cairo_set_source_surface(this.cr, icon, 0, 0)
     cairo_paint(this.cr)
     cairo_restore(this.cr)
@@ -445,9 +449,10 @@ proc renderWindowList(this: StatusBar, minX, maxX: int) =
   if each < 20:
     return
   var x = minX
-  for i, win in this.wanted.windows:
+  for win in this.wanted.windows:
     let
-      focused = win.focused
+      # As the title: only the selected monitor has the focus.
+      focused = win.focused and this.wanted.monitorSelected
       fg = if focused: toColor(this.settings.selectionColor) else: toColor(this.settings.fgColor)
     this.pill(if focused and this.settings.activeColor >= 0: this.settings.activeColor
               else: this.settings.buttonColor, x, each)
@@ -455,16 +460,14 @@ proc renderWindowList(this: StatusBar, minX, maxX: int) =
     let layout = this.setText(title, this.fonts.primary, max(0, each - 24))
     let info = measure(layout)
     this.drawLayout(layout, info.height, x + 12, fg)
-    this.clickables.add Clickable(start: x, stop: x + each, kind: ckWindow, first: i, textX: x + 12)
+    this.clickables.add Clickable(start: x, stop: x + each, kind: ckWindow, window: win.window, textX: x + 12)
     x += each + gap
 
-proc clickKind*(this: StatusBar, region: int): tuple[kind: ClickKind, index: int] =
-  ## What the clickable region `region` (of `regionAt`) is, and its index (the
-  ## window of a ckWindow).
+proc clickKind*(this: StatusBar, region: int): tuple[kind: ClickKind, window: RiverWindowV1] =
+  ## What the clickable region `region` (of `regionAt`) is, and the window of a
+  ## ckWindow: the one that was drawn there, which may be closed by now.
   if region in 0 ..< this.clickables.len:
-    (this.clickables[region].kind, this.clickables[region].first)
-  else:
-    (ckNone, -1)
+    result = (this.clickables[region].kind, this.clickables[region].window)
 
 proc draw*(this: StatusBar, cr: Cairo) =
   ## Draws the whole bar (in logical units).

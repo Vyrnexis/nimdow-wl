@@ -124,7 +124,6 @@ proc barY*(this: Monitor): int =
   else:
     this.area.y + this.reserved.top.int
 
-
 proc usableArea*(this: Monitor): Area =
   ## The monitor's area without the space taken by layer shell surfaces and
   ## nimdow's own bar. Floating windows are placed and clamped inside it.
@@ -214,8 +213,8 @@ proc syncStatusBar*(this: Monitor, isSelected: bool) =
   var windows: seq[BarWindow]
   if this.monitorSettings.barSettings.windowList:
     for client in this.barWindows:
-      windows.add BarWindow(title: (if client.title.len > 0: client.title else: client.appId),
-                            focused: client == currClient)
+      windows.add BarWindow(window: client.window, focused: client == currClient,
+                            title: (if client.title.len > 0: client.title else: client.appId))
   this.statusBar.update(tagStates.toOpenArray(0, count - 1), title, isSelected, windows)
 
 proc setConfig*(this: Monitor, config: Config) =

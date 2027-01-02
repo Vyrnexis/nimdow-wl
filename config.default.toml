@@ -129,6 +129,9 @@ exec = [
   # The windows of the shown tags as buttons instead of the focused window's title; a click focuses one:
   #barWindowList = false
   #barWindowButtonWidth = 180
+  # The focused window's menus after the tags (a global menu), from the AppMenu registrar
+  # (e.g. nim-globalmenu-registrar); needs trayEnabled:
+  #barGlobalMenu = false
   # The symbol after the tags for the layout of the viewed tag; a click switches it (super+t), "" shows none:
   #barLayoutMasterLabel = "[]="
   #barLayoutScrollingLabel = "|||"

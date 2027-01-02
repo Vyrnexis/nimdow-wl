@@ -277,10 +277,16 @@ proc handleBarClicks*(this: WindowManager) =
         this.menu.tooltipClicked(trayIcon.uid)
       this.tray.click(trayIcon.uid, click.button, trayIcon.x, trayIcon.y)
       continue
+    let clicked = bar.regionAt(click.x, click.y)
+    let appMenu = bar.appMenuId(clicked.regionID)
+    if appMenu >= 0 and this.tray != nil:
+      # A menu of the global menu: opens (or closes) below its title.
+      if click.button == 1:
+        this.tray.openAppMenu(appMenu, bar.regionX(clicked.regionID), bar.origin.y)
+      continue
     # Any other click on the bar dismisses the tray menu.
     if this.tray != nil:
       this.tray.closeMenu()
-    let clicked = bar.regionAt(click.x, click.y)
     if clicked.regionID == -1:
       # Nothing was clicked
       continue

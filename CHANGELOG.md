@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- A global menu: with `barGlobalMenu = true` the bar shows the focused window's menus after the tags, from apps that
+  register them with `com.canonical.AppMenu.Registrar` (served by a registrar daemon such as nim-globalmenu's). Menus
+  go with windows by their process (River's `unreliable_pid`), or by the app id. See doc/status-bar.md.
+
 ## 0.12.0 (2026-12-29)
 
 ### Added

@@ -19,6 +19,11 @@ type
     title*: string
     focused*: bool
 
+  ## A top-level menu of the focused window's menu bar (`barGlobalMenu`).
+  BarAppMenu* = object
+    id*: int
+    label*: string
+
   BarState* = object
     tags*: seq[BarTag]
     title*, status*: string
@@ -33,6 +38,9 @@ type
     configGen*: int
     ## `Tray.version` while this bar shows the tray, else -1.
     trayVersion*: int
+    ## The global menu: the focused window's menus, and the open one (-1: none).
+    appMenus*: seq[BarAppMenu]
+    appMenuOpen*: int
 
   ## The fonts of a bar configuration: one description per configured font
   ## (at least one; the first is the default). Shared by the bars and the menu
@@ -47,7 +55,7 @@ type
     width*, height*: int
 
   ClickKind* = enum
-    ckNone, ckTag, ckTitle, ckStatus, ckMenu, ckWindow, ckLayout
+    ckNone, ckTag, ckTitle, ckStatus, ckMenu, ckWindow, ckLayout, ckAppMenu
 
   ## A clickable region of the last draw. The x offsets of its characters are
   ## only worked out when it is clicked (`regionAt`), from what it shows.
@@ -55,7 +63,8 @@ type
     start*, stop*: int
     kind*: ClickKind
     ## ckTag: the tag. ckTitle: the width the title is ellipsized to (-1: not).
-    ## ckStatus: the first run of the region.
+    ## ckStatus: the first run of the region. ckAppMenu: the id of the
+    ## top-level menu (dbusmenu).
     first*: int
     ## ckWindow: the window. Only to be compared: it may be closed by now.
     window*: RiverWindowV1
@@ -114,6 +123,8 @@ type
     # Drawing context, only valid while drawing.
     cr*: Cairo
     clickables*: seq[Clickable]
+    ## The global menu's regions while drawing (see `renderAppMenus`).
+    appMenuRegions*: seq[Clickable]
     tray*: Tray
     ## The tray icons as drawn last (surface coordinates), see `trayLayout`.
     trayRegions*: seq[TrayRegion]

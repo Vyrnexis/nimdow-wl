@@ -475,6 +475,38 @@ proc renderWindowList(this: StatusBar, minX, maxX: int) =
     this.clickables.add Clickable(start: x, stop: x + each, kind: ckWindow, window: win.window, textX: x + 12)
     x += each + gap
 
+proc renderAppMenus(this: StatusBar, minX, maxX: int): int =
+  ## The focused window's menus (`barGlobalMenu`) from minX on, as many as fit
+  ## before maxX, the open one on a rounded background. Their click regions
+  ## are kept aside in `menus` (added after the others, see `draw`).
+  ## Returns where they end.
+  result = minX
+  if this.wanted.appMenus.len == 0:
+    return
+  const pad = 10
+  var x = minX + boxWidth
+  for menu in this.wanted.appMenus:
+    let
+      label = sanitize(menu.label)
+      layout = this.setText(label, this.fonts.primary)
+      info = measure(layout)
+      w = info.width + 2 * pad
+    if x + w > maxX:
+      break
+    let open = menu.id == this.wanted.appMenuOpen
+    if open:
+      this.pill(if this.settings.activeColor >= 0: this.settings.activeColor
+                else: this.settings.selectionColor, x, w)
+    # Open: on barActiveColor in the text colour, else on the selection colour.
+    let fg =
+      if open and this.settings.activeColor < 0: toColor(this.settings.bgColor)
+      else: toColor(this.settings.fgColor)
+    this.drawLayout(layout, info.height, x + pad, fg)
+    this.appMenuRegions.add Clickable(start: x, stop: x + w, kind: ckAppMenu, first: menu.id,
+                                      textX: x + pad)
+    x += w
+  result = x + boxWidth
+
 proc clickKind*(this: StatusBar, region: int): tuple[kind: ClickKind, window: RiverWindowV1] =
   ## What the clickable region `region` (of `regionAt`) is, and the window of a
   ## ckWindow: the one that was drawn there, which may be closed by now.
@@ -509,17 +541,21 @@ proc draw*(this: StatusBar, cr: Cairo) =
   this.clickables.add Clickable()
   let trayLeft = this.renderTray(tagLengthPixels)
   let statusLeft = this.renderStatus(trayLeft, tagLengthPixels)
+  this.appMenuRegions.setLen 0
+  let menusRight = this.renderAppMenus(tagLengthPixels, statusLeft - boxWidth * 2)
   if this.settings.windowList:
-    this.clickables[titleRegion] = Clickable(start: tagLengthPixels, stop: tagLengthPixels)
-    this.renderWindowList(tagLengthPixels + boxWidth * 2, statusLeft - boxWidth * 2)
+    this.clickables[titleRegion] = Clickable(start: menusRight, stop: menusRight)
+    this.renderWindowList(menusRight + boxWidth * 2, statusLeft - boxWidth * 2)
   else:
-    this.renderActiveWindowTitle(titleRegion, tagLengthPixels, statusLeft - boxWidth * 2)
+    this.renderActiveWindowTitle(titleRegion, menusRight, statusLeft - boxWidth * 2)
   if this.settings.menuCommand.len > 0:
     # After the others: the regions' numbers (tags, title, status) stay as they were.
     this.clickables.add Clickable(start: 0, stop: menuRight, kind: ckMenu)
   if tagLengthPixels > tagsRight:
     let pad = this.settings.tagPadding.int
     this.clickables.add Clickable(start: tagsRight - pad, stop: tagLengthPixels - pad, kind: ckLayout)
+  # Last, so the regions before keep their numbers.
+  this.clickables.add this.appMenuRegions
 
   this.cr = nil
 
@@ -527,7 +563,7 @@ proc characterOffsets(this: StatusBar, region: Clickable): seq[int] =
   ## The x offsets of the characters of the region, relative to its start: the
   ## text is laid out again, only a clicked region needs this.
   case region.kind
-  of ckNone, ckMenu, ckWindow, ckLayout:
+  of ckNone, ckMenu, ckWindow, ckLayout, ckAppMenu:
     discard
   of ckTag:
     if region.first in 0 ..< this.tagLabels.len:

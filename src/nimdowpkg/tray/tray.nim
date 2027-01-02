@@ -34,7 +34,8 @@ import
   ../wl/cairo,
   dbusmenu,
   dbustext,
-  icons
+  icons,
+  appmenus
 
 export icons.IconPixmap
 export dbusmenu
@@ -45,6 +46,17 @@ const
   ItemInterfaces = ["org.kde.StatusNotifierItem", "org.freedesktop.StatusNotifierItem"]
   DefaultItemPath = "/StatusNotifierItem"
   PropertiesInterface = "org.freedesktop.DBus.Properties"
+  ## The global menu: where apps register their menu bar's dbusmenu (a
+  ## registrar such as nim-globalmenu-registrar serves it; nimdow only reads).
+  RegistrarName = "com.canonical.AppMenu.Registrar"
+  RegistrarPath = "/com/canonical/AppMenu/Registrar"
+  ## nim-globalmenu's addition: menus registered with their window's app id.
+  AppMenusInterface = "org.nimglobalmenu.AppMenus"
+  ## Most registered menus kept.
+  MaxAppMenus = 256
+  ## The tray menu session of an open global menu has the uid
+  ## AppMenuUid - (the id of the top-level entry): never an item's.
+  AppMenuUid* = -1000
   DebounceMs = 50
   ## A burst of New* signals delays the refetch at most this long.
   MaxDebounceMs = 500
@@ -99,7 +111,7 @@ type
 
   RequestKind = enum
     rkItemProps, rkWatcherItems, rkHostName, rkWatcherName, rkRegisterHost, rkAction,
-    rkMenuAbout, rkMenuLayout
+    rkMenuAbout, rkMenuLayout, rkAppMenus, rkAppMenuList, rkAppMenuPid, rkAppMenuLayout
 
   Request = object
     kind: RequestKind
@@ -110,6 +122,8 @@ type
     ## Menu session the request belongs to, and the menu entry it is about.
     gen: int
     menuId: int
+    ## rkAppMenuPid: the bus name asked about.
+    service: string
 
   ## An open (or loading) context menu of an item.
   MenuSession* = ref object
@@ -131,6 +145,20 @@ type
     layoutInFlight, layoutDirty: bool
     ## Menu ids an "opened" event was sent for (0: the root menu).
     openIds: seq[int]
+    ## A global menu's session shows one top-level menu: its entry id (0: the
+    ## whole menu, as for a tray item).
+    subtree*: int
+
+  ## The menu bar of the focused window, as the bar shows it.
+  ShownAppMenu = ref object
+    gen: int
+    service, path: string
+    ## `root` is valid (its visible children are the bar's menus).
+    loaded: bool
+    root: MenuEntry
+    slots: seq[SdBusSlot]
+    refetchAt: int64
+    layoutInFlight, layoutDirty: bool
 
   Tray* = ref object
     bus: SdBus
@@ -158,6 +186,17 @@ type
     ## Hosts registered with our own watcher, and the unique name of the
     ## connection that registered each (the host goes away with it).
     hosts: seq[tuple[name, owner: string]]
+    ## The global menu (`enableGlobalMenu`): the registered menus, the pid of
+    ## each bus name (0: unknown), the focused window and its menu.
+    globalMenu: bool
+    appMenus: seq[AppMenu]
+    servicePids: Table[string, int]
+    appMenusAt: int64
+    appMenusInFlight, appMenusDirty: bool
+    focusPid: int
+    focusAppId: string
+    shownMenu: ShownAppMenu
+    nextShownGen: int
 
 var gTray: Tray
 
@@ -240,6 +279,10 @@ proc timeoutMs*(t: Tray): int =
       consider max(0'i64, item.refetchAt - nowMs()).int
   if t.menu != nil and t.menu.refetchAt > 0:
     consider max(0'i64, t.menu.refetchAt - nowMs()).int
+  if t.appMenusAt > 0:
+    consider max(0'i64, t.appMenusAt - nowMs()).int
+  if t.shownMenu != nil and t.shownMenu.refetchAt > 0:
+    consider max(0'i64, t.shownMenu.refetchAt - nowMs()).int
 
 proc newRequest(t: Tray, req: Request): pointer =
   inc t.nextRequest
@@ -536,6 +579,10 @@ proc parseWatcherItems(t: Tray, m: SdBusMessage) =
           t.addSpec(spec, "")
         discard sd_bus_message_exit_container(m)
 
+proc appMenusReply(t: Tray, m: SdBusMessage, kind: RequestKind, failed: bool)
+proc selectAppMenu(t: Tray)
+proc appMenuLayoutReply(t: Tray, m: SdBusMessage, gen: int, failed: bool)
+
 proc onReply(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint {.cdecl.} =
   let t = gTray
   if t == nil:
@@ -616,8 +663,8 @@ proc onReply(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint {.cd
       if menu == nil or menu.gen != req.gen:
         return 0
       var needsUpdate: cint
-      if req.menuId == 0:
-        # The result of AboutToShow(0) and its errors do not matter.
+      if req.menuId == menu.subtree:
+        # The result of AboutToShow of the menu's root and its errors do not matter.
         t.fetchMenuLayout()
       elif not failed and sd_bus_message_read(m, "b", addr needsUpdate) >= 0 and
           needsUpdate != 0:
@@ -635,13 +682,29 @@ proc onReply(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint {.cd
         if not menu.loaded:
           t.closeMenu()
       else:
-        log "tray: menu layout loaded: " & $layout.root.children.len & " entries", lvlDebug
-        menu.root = layout.root
+        let root =
+          if menu.subtree == 0: layout.root
+          else: layout.root.find(menu.subtree)
+        if root == nil:
+          # The global menu's top-level menu is gone.
+          t.closeMenu()
+          return 0
+        log "tray: menu layout loaded: " & $root.children.len & " entries", lvlDebug
+        menu.root = root
         menu.loaded = true
         inc menu.version
         t.notify()
       if t.menu == menu and menu.layoutDirty:
         t.fetchMenuLayout()
+    of rkAppMenus, rkAppMenuList:
+      t.appMenusReply(m, req.kind, failed)
+    of rkAppMenuPid:
+      var pid: uint32
+      t.servicePids[req.service] =
+        if not failed and sd_bus_message_read(m, "u", addr pid) > 0: pid.int else: 0
+      t.selectAppMenu()
+    of rkAppMenuLayout:
+      t.appMenuLayoutReply(m, req.gen, failed)
   return 0
 
 # ---------------------------------------------------------------------------
@@ -713,6 +776,14 @@ proc onNameOwnerChanged(m: SdBusMessage, userdata: pointer,
         if item.service == n:
           item.owner = w
           item.scheduleRefetch()
+    if t.globalMenu:
+      if n == RegistrarName:
+        # A registrar came or went: what it holds now.
+        t.appMenusAt = nowMs()
+      elif w.len == 0 and t.appMenus.anyIt(it.service == n):
+        t.appMenus.keepItIf(it.service != n)
+        t.servicePids.del n
+        t.selectAppMenu()
     if n == WatcherName:
       t.watcherOwner = if w == t.uniqueName: "" else: w
     if n == WatcherName and o.len > 0:
@@ -793,6 +864,169 @@ proc watcherPropVersion(bus: SdBus, path, ifaceName, property: cstring, reply: S
     result = sd_bus_message_append(reply, "i", 0.cint)
 
 # ---------------------------------------------------------------------------
+# Global menu: the focused window's menu bar, from the registrar
+# ---------------------------------------------------------------------------
+# Apps register their menu bar (a com.canonical.dbusmenu object) with
+# com.canonical.AppMenu.Registrar. nimdow does not serve that name: a
+# registrar daemon such as nim-globalmenu-registrar does, and keeps the
+# registrations across restarts (Qt registers only once). nimdow reads them
+# (GetMenus, and nim-globalmenu's AppMenus.List, which carries app ids) and
+# follows WindowRegistered/WindowUnregistered.
+#
+# Which menu goes with the focused window: appmenus.nim.
+
+proc onAppMenusSignal(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint {.cdecl.} =
+  ## WindowRegistered / WindowUnregistered: read the registrations again.
+  let t = gTray
+  cguard 0:
+    if t != nil and t.globalMenu and t.appMenusAt == 0:
+      t.appMenusAt = nowMs() + DebounceMs
+  return 0
+
+proc onShownSignal(m: SdBusMessage, userdata: pointer, err: ptr SdBusError): cint {.cdecl.} =
+  ## LayoutUpdated / ItemsPropertiesUpdated of the shown menu bar.
+  let t = gTray
+  cguard 0:
+    let shown = if t != nil: t.shownMenu else: nil
+    if shown != nil and shown.gen == cast[int](userdata) and shown.refetchAt == 0:
+      shown.refetchAt = nowMs() + DebounceMs
+  return 0
+
+proc fetchAppMenus(t: Tray) =
+  ## The registrations, AppMenus.List first (then GetMenus, from its reply).
+  ## Asking starts the registrar when it is D-Bus activatable.
+  if t.bus == nil or not t.globalMenu:
+    return
+  if t.appMenusInFlight:
+    t.appMenusDirty = true
+    return
+  if t.asyncCall(Request(kind: rkAppMenuList),
+      sd_bus_call_method_async(t.bus, nil, RegistrarName, RegistrarPath, AppMenusInterface,
+        "List", onReply, reqId, "") >= 0):
+    t.appMenusInFlight = true
+    t.appMenusDirty = false
+
+proc readRegistrations(m: SdBusMessage, withAppId: bool): seq[AppMenu] =
+  ## `a(sso)` (app id, bus name, path) or `a(uso)` (window id, bus name, path).
+  let inner = if withAppId: "sso" else: "uso"
+  if sd_bus_message_enter_container(m, 'a', ("(" & inner & ")").cstring) <= 0:
+    return
+  while result.len < MaxAppMenus and
+      sd_bus_message_enter_container(m, 'r', inner.cstring) > 0:
+    var entry: AppMenu
+    if withAppId:
+      var appId, service, path: cstring
+      if sd_bus_message_read(m, "sso", addr appId, addr service, addr path) > 0:
+        entry = AppMenu(appId: toStr(appId), service: toStr(service), path: toStr(path))
+    else:
+      var windowId: uint32
+      var service, path: cstring
+      if sd_bus_message_read(m, "uso", addr windowId, addr service, addr path) > 0:
+        entry = AppMenu(service: toStr(service), path: toStr(path))
+    discard sd_bus_message_exit_container(m)
+    if entry.service.len > 0 and entry.path.len > 0:
+      result.add entry
+  discard sd_bus_message_exit_container(m)
+
+proc appMenusReply(t: Tray, m: SdBusMessage, kind: RequestKind, failed: bool) =
+  ## AppMenus.List (not served by every registrar: then empty), then GetMenus;
+  ## the two together replace the known registrations.
+  if kind == rkAppMenuList:
+    t.appMenus = if failed: @[] else: readRegistrations(m, true)
+    if not t.asyncCall(Request(kind: rkAppMenus),
+        sd_bus_call_method_async(t.bus, nil, RegistrarName, RegistrarPath, RegistrarName,
+          "GetMenus", onReply, reqId, "") >= 0):
+      t.appMenusInFlight = false
+    return
+  t.appMenusInFlight = false
+  if not failed:
+    for entry in readRegistrations(m, false):
+      if not t.appMenus.anyIt(it.service == entry.service and it.path == entry.path):
+        t.appMenus.add entry
+  log "global menu: " & $t.appMenus.len & " registered menus", lvlDebug
+  for entry in t.appMenus:
+    if entry.service notin t.servicePids:
+      t.servicePids[entry.service] = 0
+      discard t.asyncCall(Request(kind: rkAppMenuPid, service: entry.service),
+        sd_bus_call_method_async(t.bus, nil, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+          "org.freedesktop.DBus", "GetConnectionUnixProcessID", onReply, reqId, "s",
+          entry.service.cstring) >= 0)
+  t.selectAppMenu()
+  if t.appMenusDirty:
+    t.fetchAppMenus()
+
+proc processName(pid: int): string =
+  ## The program name of a process (its `comm`), empty when unknown.
+  try:
+    readFile("/proc/" & $pid & "/comm").strip()
+  except IOError, OSError:
+    ""
+
+proc dropShown(t: Tray) =
+  let shown = t.shownMenu
+  if shown == nil:
+    return
+  t.shownMenu = nil
+  for slot in shown.slots:
+    discard sd_bus_slot_unref(slot)
+  if t.menu != nil and t.menu.uid <= AppMenuUid:
+    t.closeMenu()
+  t.changed()
+
+proc fetchShownLayout(t: Tray) =
+  ## One GetLayout of the shown menu bar at a time.
+  let shown = t.shownMenu
+  if shown == nil or t.bus == nil:
+    return
+  if shown.layoutInFlight:
+    shown.layoutDirty = true
+    return
+  if t.asyncCall(Request(kind: rkAppMenuLayout, gen: shown.gen),
+      callGetLayout(t.bus, shown.service, shown.path, onReply, reqId)):
+    shown.layoutInFlight = true
+    shown.layoutDirty = false
+
+proc appMenuLayoutReply(t: Tray, m: SdBusMessage, gen: int, failed: bool) =
+  let shown = t.shownMenu
+  if shown == nil or shown.gen != gen:
+    return
+  shown.layoutInFlight = false
+  let layout = if failed: (ok: false, root: MenuEntry(nil)) else: readLayout(m)
+  if layout.ok:
+    shown.root = layout.root
+    shown.loaded = true
+    t.changed()
+  elif not shown.loaded:
+    log "global menu: GetLayout failed for " & shown.service & shown.path, lvlDebug
+  if shown.layoutDirty:
+    t.fetchShownLayout()
+
+proc selectAppMenu(t: Tray) =
+  ## Shows the menu bar of the focused window (the newest registration that
+  ## goes with it), or none.
+  if not t.globalMenu:
+    return
+  let choice = t.appMenus.pick(WindowInfo(pid: t.focusPid, appId: t.focusAppId),
+    proc(service: string): int = t.servicePids.getOrDefault(service), processName)
+  if choice < 0:
+    t.dropShown()
+    return
+  let entry = t.appMenus[choice]
+  if t.shownMenu != nil and t.shownMenu.service == entry.service and
+      t.shownMenu.path == entry.path:
+    return
+  t.dropShown()
+  inc t.nextShownGen
+  let shown = ShownAppMenu(gen: t.nextShownGen, service: entry.service, path: entry.path)
+  t.shownMenu = shown
+  for member in ["LayoutUpdated", "ItemsPropertiesUpdated"]:
+    var slot: SdBusSlot
+    if sd_bus_match_signal_async(t.bus, addr slot, entry.service.cstring, entry.path.cstring,
+        MenuInterface, member.cstring, onShownSignal, nil, cast[pointer](shown.gen)) >= 0:
+      shown.slots.add slot
+  t.fetchShownLayout()
+
+# ---------------------------------------------------------------------------
 # Public interface
 # ---------------------------------------------------------------------------
 
@@ -827,6 +1061,13 @@ proc process*(t: Tray) =
   if t.menu != nil and t.menu.refetchAt > 0 and t.menu.refetchAt <= now:
     t.menu.refetchAt = 0
     t.fetchMenuLayout()
+  if t.appMenusAt > 0 and t.appMenusAt <= now:
+    t.appMenusAt = 0
+    t.fetchAppMenus()
+  let shown = t.shownMenu
+  if shown != nil and shown.refetchAt > 0 and shown.refetchAt <= now:
+    shown.refetchAt = 0
+    t.fetchShownLayout()
   while t.bus != nil:
     let r = sd_bus_process(t.bus, nil)
     if r < 0:
@@ -1067,3 +1308,73 @@ proc click*(t: Tray, uid, button, x, y: int) =
   of 4: t.callScroll(item, -1)
   of 5: t.callScroll(item, 1)
   else: discard
+
+# ---------------------------------------------------------------------------
+# Global menu: public interface
+# ---------------------------------------------------------------------------
+
+proc setGlobalMenu*(t: Tray, on: bool) =
+  ## Follows the registrar's menus (on), or forgets them. Turning it on asks
+  ## the registrar, which starts it where it is D-Bus activatable: Qt apps
+  ## started afterwards then hide their own menu bars.
+  if t == nil or on == t.globalMenu:
+    return
+  t.globalMenu = on
+  if on:
+    discard sd_bus_match_signal_async(t.bus, nil, nil, RegistrarPath, RegistrarName,
+      nil, onAppMenusSignal, nil, nil)
+    t.appMenusAt = nowMs()
+  else:
+    t.dropShown()
+    t.appMenus.setLen 0
+    t.servicePids.clear()
+
+proc setFocus*(t: Tray, pid: int, appId: string) =
+  ## The focused window: its process (0: unknown) and app id.
+  if t == nil or (pid == t.focusPid and appId == t.focusAppId):
+    return
+  t.focusPid = pid
+  t.focusAppId = appId
+  t.selectAppMenu()
+
+proc appMenuEntries*(t: Tray): seq[MenuEntry] =
+  ## The top-level menus of the focused window's menu bar (empty: none).
+  if t != nil and t.shownMenu != nil and t.shownMenu.loaded:
+    result = t.shownMenu.root.visibleChildren()
+
+proc openAppMenu*(t: Tray, id, x, y: int) =
+  ## Opens the top-level menu `id` of the shown menu bar below (x, y), the
+  ## position of its title on the screen; clicking the open one closes it.
+  let shown = t.shownMenu
+  if t.bus == nil or shown == nil or not shown.loaded:
+    return
+  if t.menu != nil and t.menu.uid == AppMenuUid - id:
+    t.closeMenu()
+    return
+  let entry = shown.root.find(id)
+  if entry == nil:
+    return
+  t.closeMenu()
+  inc t.nextMenuGen
+  let menu = MenuSession(
+    gen: t.nextMenuGen, uid: AppMenuUid - id, anchorX: x, anchorY: y,
+    service: shown.service, owner: shown.service, path: shown.path,
+    subtree: id, root: entry, loaded: true
+  )
+  t.menu = menu
+  for member in ["LayoutUpdated", "ItemsPropertiesUpdated"]:
+    var slot: SdBusSlot
+    if sd_bus_match_signal_async(t.bus, addr slot, menu.owner.cstring, menu.path.cstring,
+        MenuInterface, member.cstring, onMenuSignal, nil, cast[pointer](menu.gen)) >= 0:
+      menu.slots.add slot
+  # Shown at once from the bar's copy; AboutToShow, then GetLayout, refresh it.
+  discard t.asyncCall(Request(kind: rkMenuAbout, gen: menu.gen, menuId: id),
+    callAboutToShow(t.bus, menu.service, menu.path, id, onReply, reqId))
+  menu.openIds.add id
+  t.menuCall(menu, id, "opened")
+  t.notify()
+
+proc appMenuOpen*(t: Tray): int =
+  ## The top-level menu of the global menu that is open (-1: none).
+  if t != nil and t.menu != nil and t.menu.uid <= AppMenuUid: AppMenuUid - t.menu.uid
+  else: -1

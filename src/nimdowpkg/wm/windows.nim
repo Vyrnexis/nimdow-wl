@@ -23,6 +23,10 @@ proc windowDimensions(data: pointer, obj: RiverWindowV1, width, height: int32) {
 proc windowAppId(data: pointer, obj: RiverWindowV1, appId: cstring) {.cdecl.} =
   cast[Client](data).appId = if appId.isNil: "" else: $appId
 
+proc windowUnreliablePid(data: pointer, obj: RiverWindowV1, pid: int32) {.cdecl.} =
+  # Only to find the window's menu bar (the global menu): never trusted.
+  cast[Client](data).pid = pid.int
+
 proc windowTitle(data: pointer, obj: RiverWindowV1, title: cstring) {.cdecl.} =
   let client = cast[Client](data)
   let newTitle = if title.isNil: "" else: $title
@@ -75,6 +79,7 @@ var windowListener = river_window_v1_noop_listener()
 windowListener.closed = windowClosed
 windowListener.dimensions = windowDimensions
 windowListener.app_id = windowAppId
+windowListener.unreliable_pid = windowUnreliablePid
 windowListener.title = windowTitle
 windowListener.dimensions_hint = windowDimensionsHint
 windowListener.parent = windowParent

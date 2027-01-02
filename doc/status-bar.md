@@ -219,3 +219,27 @@ The library for D-Bus can be left out, see [Build options](development.md#build-
 **Settings** in `[settings]`: `trayEnabled`, `trayMonitor` (`1` = first monitor, `0` = follow the selected one),
 `trayIconPadding`, `trayIconSpacing`, `trayIconTheme`, `menuBorderColor`, `menuWidthMin`. The icon size is
 `barHeight - 2 * trayIconPadding`.
+
+## Global menu
+
+With `barGlobalMenu = true` the bar that shows the tray also shows the focused window's menus after the tags, as on
+macOS: a click opens one below its title, with the tray's menus (submenus, marks, keys); choosing an item runs it in
+the app.
+
+Apps export their menu bar as a `com.canonical.dbusmenu` object and register it with
+`com.canonical.AppMenu.Registrar`, the protocol of Qt, Electron, JetBrains IDEs and libdbusmenu apps. nimdow-wl does
+not serve that name itself: a registrar daemon does, so registrations survive a restart of nimdow-wl (Qt registers
+only once, when it starts). [nim-globalmenu](https://github.com/lf-araujo/nim-globalmenu)'s
+`nim-globalmenu-registrar` is one; when it is installed as a D-Bus service, nimdow-wl starts it by asking it for the
+menus. nimdow-wl follows its `WindowRegistered` and `WindowUnregistered` signals.
+
+Note that a Qt app exports its menu (and hides its own menu bar) only when a registrar is running when it starts, so
+turning the global menu on changes how Qt apps started afterwards look.
+
+On Wayland the window ids of the registrations mean nothing, so a menu goes with a window by its process: the pid River
+gives for the window (`unreliable_pid`) against the pid of the bus name that registered the menu. Where the compositor
+gives no pid, the process's name is compared with the last part of the window's app id. A registration with the
+window's app id (nim-globalmenu's `org.nimglobalmenu.AppMenus`) goes by that instead. Of several menus of one app the
+newest registered is shown.
+
+It needs the tray (`trayEnabled`, and the D-Bus session bus).

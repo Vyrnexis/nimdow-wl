@@ -635,6 +635,7 @@ describe "Config settings":
     assert not bar.windowList and bar.windowButtonWidth == 180
     assert bar.layoutMasterLabel == "[]=" and bar.layoutScrollingLabel == "|||"
     assert bar.buttonColor == -1 and bar.activeColor == -1
+    assert not bar.globalMenu
     bar = loaded("""
     [settings]
     barEnabled = false
@@ -648,6 +649,7 @@ describe "Config settings":
     barLayoutScrollingLabel = "scroll"
     barButtonColor = "#e5e8ec"
     barActiveColor = "#e2f3f1"
+    barGlobalMenu = true
     """).defaultMonitorSettings.barSettings
     assert not bar.enabled
     assert bar.position == bpBottom
@@ -656,6 +658,7 @@ describe "Config settings":
     assert bar.windowList and bar.windowButtonWidth == 150
     assert bar.layoutMasterLabel == "" and bar.layoutScrollingLabel == "scroll"
     assert bar.buttonColor == 0xe5e8ec and bar.activeColor == 0xe2f3f1
+    assert bar.globalMenu
     bar = loaded("""
     [settings]
     barEnabled = "no"

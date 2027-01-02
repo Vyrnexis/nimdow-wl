@@ -156,6 +156,9 @@ type
     ## and the window buttons, `activeColor` behind the selected tags and the
     ## focused window's button.
     buttonColor*, activeColor*: int
+    ## The focused window's menus after the tags, as registered with the
+    ## AppMenu registrar (a global menu). Needs the tray (D-Bus).
+    globalMenu*: bool
   ScratchpadSettings* = object
     width*: int
     height*: int
@@ -240,7 +243,8 @@ const
     "reverseTagScrolling", "barEnabled", "barHeight", "barFonts", "barForegroundColor",
     "barBackgroundColor", "barTransparency", "barSelectionColor", "barHasWindowsColor",
     "barShowIndicator", "barTagPadding", "windowTitlePosition", "barPosition", "barMenuCommand",
-    "barMenuIcon", "barMenuLabel", "barWindowList", "barWindowButtonWidth", "barButtonColor",
+    "barMenuIcon", "barMenuLabel", "barWindowList", "barGlobalMenu", "barWindowButtonWidth",
+    "barButtonColor",
     "barActiveColor", "barLayoutMasterLabel", "barLayoutScrollingLabel", "trayEnabled", "trayMonitor",
     "trayIconPadding", "trayIconSpacing", "trayIconTheme", "menuBorderColor", "menuWidthMin",
     "lockCommand", "hotkeyOverlayAtStartup", "loggingEnabled"]
@@ -790,6 +794,7 @@ proc populateBarSettings*(this: Config, barSettings: var BarSettings, settingsTa
   setIfSome barSettings.layoutScrollingLabel, settingsTable.getStr("barLayoutScrollingLabel")
   setIfSome barSettings.buttonColor, settingsTable.getHex("barButtonColor")
   setIfSome barSettings.activeColor, settingsTable.getHex("barActiveColor")
+  setIfSome barSettings.globalMenu, settingsTable.getBool("barGlobalMenu")
 
   setIfSome barSettings.bgColor, settingsTable.getHex("barBackgroundColor")
   setIfSome barSettings.fgColor, settingsTable.getHex("barForegroundColor")

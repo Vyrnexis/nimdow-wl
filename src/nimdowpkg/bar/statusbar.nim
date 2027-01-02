@@ -56,6 +56,8 @@ proc newStatusBar*(
   )
   result.wanted.trayVersion = -1
   result.drawn.trayVersion = -1
+  result.wanted.appMenuOpen = -1
+  result.drawn.appMenuOpen = -1
   GC_ref result
   let bar = result
   # A new scale is drawn in the next manage sequence.
@@ -141,6 +143,14 @@ proc setTray*(this: StatusBar, tray: Tray) =
   ## Shows the tray on this bar (nil: no tray here).
   this.tray = tray
   this.wanted.trayVersion = if tray != nil: tray.version else: -1
+  var menus: seq[BarAppMenu]
+  if tray != nil and this.settings.globalMenu:
+    for entry in tray.appMenuEntries():
+      if entry.label.len > 0:
+        menus.add BarAppMenu(id: entry.id, label: entry.label)
+  if this.wanted.appMenus != menus:
+    this.wanted.appMenus = menus
+  this.wanted.appMenuOpen = if tray != nil: tray.appMenuOpen() else: -1
 
 iterator trayLayout*(this: StatusBar): TrayRegion =
   ## The icons of the last draw, with x relative to the screen.
@@ -159,6 +169,18 @@ proc trayIconAt*(this: StatusBar, x, y: int): tuple[uid, x, y: int] =
         this.originY + (this.wanted.height - region.width) div 2)
 
 proc tagCount*(this: StatusBar): int = this.tagLabels.len
+
+proc regionX*(this: StatusBar, region: int): int =
+  ## Where the clickable region `region` starts on the screen.
+  if region in 0 ..< this.clickables.len: this.originX + this.clickables[region].start
+  else: this.originX
+
+proc appMenuId*(this: StatusBar, region: int): int =
+  ## The top-level menu of a ckAppMenu region (-1: not one).
+  if region in 0 ..< this.clickables.len and this.clickables[region].kind == ckAppMenu:
+    this.clickables[region].first
+  else:
+    -1
 
 # ---------------------------------------------------------------------------
 # Committing

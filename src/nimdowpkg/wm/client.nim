@@ -71,6 +71,8 @@ type
     sentClip*: tuple[x, y, width, height: int]
     # Window info reported by River.
     appId*: string
+    ## The process that made the window, from River (0: not given).
+    pid*: int
     title*: string
     ## The window has a parent (dialog/transient); it floats.
     hasParent*: bool

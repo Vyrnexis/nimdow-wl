@@ -400,6 +400,13 @@ proc applyRenderState(this: WindowManager) =
   let now = getMonoTime()
 
   let trayOn = this.trayMonitor()
+  if this.tray != nil:
+    # The global menu lives in the tray's bar, and follows the focused window.
+    this.tray.setGlobalMenu(trayOn != nil and trayOn.monitorSettings.barSettings.globalMenu)
+    if focusedClient != nil:
+      this.tray.setFocus(focusedClient.pid, focusedClient.appId)
+    else:
+      this.tray.setFocus(0, "")
   for monitor in this.monitors.values():
     let settings = monitor.windowSettings
     if monitor.statusBar != nil:

@@ -88,6 +88,7 @@ All of these go into the `[settings]` table. Sizes are in logical pixels. Colour
 | `barMenuIcon`, `barMenuLabel` | none, `"Menu"` | PNG icon of that button, or its text without an icon |
 | `barWindowList` | `false` | Windows of the viewed tags as buttons instead of the title |
 | `barWindowButtonWidth` | `180` | Largest width of such a button, 40 to 1000 |
+| `barGlobalMenu` | `false` | The focused window's menus after the tags, see [Global menu](status-bar.md#global-menu) |
 | `barLayoutMasterLabel`, `barLayoutScrollingLabel` | `"[]="`, `"\|\|\|"` | Symbol after the tags for the [layout](scrolling.md) of the viewed tag; `""` shows none |
 | `barButtonColor`, `barActiveColor` | none | Rounded backgrounds of the buttons, and of the viewed tags and the focused window's button |
 
@@ -315,6 +316,9 @@ In `[settings]`:
   `barWindowButtonWidth` pixels wide (default 180) and narrower when they do not all fit.
 - `barButtonColor` and `barActiveColor` (hex) draw rounded backgrounds: the first behind the menu button and the
   window buttons, the second behind the selected tags and the focused window's button. Unset, none is drawn.
+
+- `barGlobalMenu = true` shows the focused window's menus after the tags, where apps registered them with the AppMenu
+  registrar; a click opens one. See [Global menu](status-bar.md#global-menu).
 
 The new buttons are not click regions: region 0 stays the title (empty with `barWindowList`), and the status
 regions keep their numbers.
